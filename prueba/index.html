@@ -12527,6 +12527,8 @@ const NUTRI_ESQUEMAS_COMIDAS_V2 = {
   3: [{ nombre: "Desayuno", hora: "08:00" }, { nombre: "Comida", hora: "14:00" }, { nombre: "Cena", hora: "21:00" }],
   4: [{ nombre: "Desayuno", hora: "08:00" }, { nombre: "Comida", hora: "14:00" }, { nombre: "Merienda", hora: "17:30" }, { nombre: "Cena", hora: "21:00" }],
   5: [{ nombre: "Desayuno", hora: "08:00" }, { nombre: "Media mañana", hora: "11:00" }, { nombre: "Comida", hora: "14:00" }, { nombre: "Merienda", hora: "17:30" }, { nombre: "Cena", hora: "21:00" }],
+  6: [{ nombre: "Desayuno", hora: "08:00" }, { nombre: "Media mañana", hora: "11:00" }, { nombre: "Comida", hora: "14:00" }, { nombre: "Merienda", hora: "17:30" }, { nombre: "Cena", hora: "21:00" }, { nombre: "Comida extra", hora: "22:30" }],
+  7: [{ nombre: "Desayuno", hora: "08:00" }, { nombre: "Media mañana", hora: "11:00" }, { nombre: "Comida", hora: "14:00" }, { nombre: "Merienda", hora: "17:30" }, { nombre: "Cena", hora: "21:00" }, { nombre: "Comida extra", hora: "22:30" }, { nombre: "Comida extra 2", hora: "23:30" }],
 };
 const NUTRI_EXTRAS_INSTRUCCIONES_V2 = ["Añade 150–250 g de verduras al gusto.", "Puedes usar sal, especias, vinagre, limón, café o infusiones."];
 // Extras según la franja: verduras solo en Comida/Cena; café o infusión en Desayuno, Media mañana y Merienda.
@@ -12832,7 +12834,7 @@ const NUTRI_CANDIDATOS_DEFAULT_V2 = (nombreComida) => {
 // "alimento virtual" cuyo macro/100g es la media ponderada de sus ingredientes
 // según su cantidad_base_g, y se escala como conjunto manteniendo esa proporción.
 // ══════════════════════════════════════════════════════════════════
-const NUTRI_NOMBRE_A_FRANJA_V3 = { 'Desayuno': 'desayuno', 'Media mañana': 'media_mañana', 'Comida': 'comida', 'Merienda': 'merienda', 'Cena': 'cena' };
+const NUTRI_NOMBRE_A_FRANJA_V3 = { 'Desayuno': 'desayuno', 'Media mañana': 'media_mañana', 'Comida': 'comida', 'Merienda': 'merienda', 'Cena': 'cena', 'Comida extra': 'cena', 'Comida extra 2': 'cena' };
 
 function nv2AlimentosByIdV3() {
   const map = {};
@@ -13144,7 +13146,7 @@ async function nv2CargarPreferenciasGuardadas(clienteId) {
       if (o.grasaGKg != null) est.objetivo.grasaGKg = Number(o.grasaGKg) || 0;
       if (o.carbohidratos != null) est.objetivo.carbohidratos = Number(o.carbohidratos) || 0;
       if (o.diaSinEntreno && typeof o.diaSinEntreno === 'object') est.diaSinEntreno = dseNormalizar(o.diaSinEntreno);
-      if ([3, 4, 5].includes(Number(o.numComidas))) est.numComidas = Number(o.numComidas);
+      if ([3, 4, 5, 6, 7].includes(Number(o.numComidas))) est.numComidas = Number(o.numComidas);
       if (Number(o.numDias) >= 1 && Number(o.numDias) <= 7) est.numDias = Number(o.numDias);
     }
   } catch (e) { /* columna aún sin crear */ }
@@ -19339,6 +19341,8 @@ function renderDetailObjetivo(c) {
                 <option value="3" ${nv2est.numComidas === 3 ? "selected" : ""}>3</option>
                 <option value="4" ${nv2est.numComidas === 4 ? "selected" : ""}>4</option>
                 <option value="5" ${nv2est.numComidas === 5 ? "selected" : ""}>5</option>
+                <option value="6" ${nv2est.numComidas === 6 ? "selected" : ""}>6</option>
+                <option value="7" ${nv2est.numComidas === 7 ? "selected" : ""}>7</option>
               </select>
               <div class="obj-sub">&nbsp;</div>
             </div>
@@ -22175,10 +22179,11 @@ ${nv2HayColumnasAcompV4()
 </div>
 
 <div class="form-group">
-<label class="form-label">Franjas *</label>
+<label class="form-label">Dónde puede salir <span style="font-weight:400;opacity:.7;">(vacío = en todas las comidas)</span></label>
 <div class="al-pills">
 ${NUTRI_FRANJAS.map(([key, label]) => `
 <label class="al-pill"><input type="checkbox" id="pl_franja_${key}" ${franjasSel.includes(key) ? 'checked' : ''} /><span>${label}</span></label>`).join('')}
+<button type="button" class="al-pill" style="cursor:pointer;" onclick="NUTRI_FRANJAS.forEach(([k]) => { const e = document.getElementById('pl_franja_' + k); if (e) e.checked = true; })"><span>Todas</span></button>
 </div>
 </div>
 
@@ -24418,7 +24423,8 @@ async function handleModalConfirm() {
   if (state.modal === 'addPlato' || state.modal === 'editPlato') {
     syncModalPlatoIngredientesFromDOM();
     const nombre = document.getElementById('pl_nombre')?.value?.trim();
-    const franjas = NUTRI_FRANJAS.map(([key]) => key).filter(f => document.getElementById(`pl_franja_${f}`)?.checked);
+    let franjas = NUTRI_FRANJAS.map(([key]) => key).filter(f => document.getElementById(`pl_franja_${f}`)?.checked);
+    if (!franjas.length) franjas = NUTRI_FRANJAS.map(([key]) => key);   // vacío = sale en todas las comidas
     const verduras = document.getElementById('pl_verduras')?.value?.trim() || null;
     const ingredientesLimpios = mcOrdenarIngredientesPorRol(state.modalPlatoIngredientes)
       .filter(ing => ing.alimento_id && ing.cantidad_base_g !== '' && ing.cantidad_base_g != null)
@@ -24431,7 +24437,6 @@ async function handleModalConfirm() {
       });
 
     if (!nombre) { alertEl.innerHTML = '<div class="alert alert-error">El nombre es obligatorio</div>'; return; }
-    if (!franjas.length) { alertEl.innerHTML = '<div class="alert alert-error">Elige al menos una franja</div>'; return; }
     if (!ingredientesLimpios.length) { alertEl.innerHTML = '<div class="alert alert-error">Añade al menos un ingrediente con su cantidad</div>'; return; }
     { const pr = mcProblemasIngredientes(ingredientesLimpios); if (pr.length) { alertEl.innerHTML = `<div class="alert alert-error">Corrige las cantidades antes de guardar (botón «Corregir» bajo los macros): ${pr.map(esc).join(' · ')}</div>`; return; } }
 
