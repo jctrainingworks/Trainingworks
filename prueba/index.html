@@ -1430,9 +1430,11 @@ async function initAuthDesdeStorage() {
   if (ok) {
     state.screen = 'dashboard';
     render();
-    loadClients();
+    const posGuardada = leerPosicionGuardada();
+    const pClientes = loadClients();
     loadExerciseCache();
     loadBiblioteca();
+    if (posGuardada) { await pClientes; await aplicarPosicionGuardada(posGuardada); }
   } else {
     try { localStorage.removeItem(AUTH_STORAGE_KEY); } catch {}
     authRefreshToken = null;
@@ -24999,12 +25001,75 @@ async function handleModalConfirm() {
 // ── API ──
 // Actualizar datos SIN recargar la página: vuelve a pedir los datos a Supabase y repinta, así te quedas
 // en la misma pantalla, pestaña, cliente, filtros y scroll. Para un reinicio total: recargar la pestaña del navegador.
+// ── Versión nueva del panel + volver al mismo sitio tras recargar ──
+// La app instalada (icono en la pantalla de inicio) mantiene el código en memoria días: «Actualizar datos» solo
+// refrescaba datos y nunca bajaba una versión nueva. Ahora, antes de refrescar, se compara el código que está
+// corriendo con el publicado; si hay uno nuevo se recarga la página guardando dónde estabas y se vuelve allí.
+function _hashTexto(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h + ':' + s.length; }
+function _scriptMasLargo(lista) { return lista.reduce((a, b) => (b.length > a.length ? b : a), '').replace(/\r\n/g, '\n'); }
+async function hayVersionNueva() {
+  try {
+    const local = _scriptMasLargo(Array.from(document.scripts).filter(s => !s.src).map(s => s.textContent || ''));
+    const url = location.href.split('#')[0].split('?')[0] + '?v=' + Date.now();
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) return false;
+    const txt = await r.text();
+    const remotos = []; const re = /<script(?![^>]*\bsrc\b)[^>]*>([\s\S]*?)<\/script>/gi; let m;
+    while ((m = re.exec(txt))) remotos.push(m[1]);
+    if (!remotos.length || !local) return false;
+    return _hashTexto(_scriptMasLargo(remotos)) !== _hashTexto(local);
+  } catch (e) { return false; }
+}
+const POSICION_KEY = 'tw_posicion_recarga';
+function guardarPosicionParaRecarga() {
+  try {
+    const se = document.scrollingElement || document.documentElement;
+    sessionStorage.setItem(POSICION_KEY, JSON.stringify({
+      ts: Date.now(), screen: state.screen, codigo: state.clientDetail ? state.clientDetail.codigo : null,
+      activeTab: state.activeTab, historialVista: state.historialVista, historialMesociclo: state.historialMesociclo,
+      historialEjercicio: state.historialEjercicio, vistaEtapa: state.vistaEtapa, scrollY: se ? se.scrollTop : 0
+    }));
+  } catch (e) {}
+}
+function leerPosicionGuardada() {
+  try {
+    const raw = sessionStorage.getItem(POSICION_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(POSICION_KEY); // se usa una sola vez
+    const p = JSON.parse(raw);
+    return (p && Date.now() - p.ts < 120000) ? p : null; // solo si la recarga fue hace menos de 2 min
+  } catch (e) { return null; }
+}
+async function aplicarPosicionGuardada(p) {
+  try {
+    if (p.vistaEtapa) state.vistaEtapa = p.vistaEtapa;
+    if (p.screen === 'detail' && p.codigo) {
+      if (!state.clients.find(c => c.codigo === p.codigo)) return;
+      await loadClientDetail(p.codigo);
+      if (p.activeTab) state.activeTab = p.activeTab;
+      if (p.historialVista) state.historialVista = p.historialVista;
+      if (p.historialMesociclo != null) state.historialMesociclo = p.historialMesociclo;
+      if (p.historialEjercicio != null) state.historialEjercicio = p.historialEjercicio;
+      render();
+    } else if (p.screen && p.screen !== 'dashboard' && p.screen !== 'login' && p.screen !== 'guia') {
+      const el = document.querySelector(`[data-nav="${p.screen}"]`);
+      if (el) el.click(); else { state.screen = p.screen; render(); }
+    }
+    state.ultimaActualizacion = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    render();
+    const se = document.scrollingElement || document.documentElement;
+    if (se && p.scrollY) se.scrollTop = p.scrollY;
+  } catch (e) { console.error(e); }
+}
+
 let _refrescando = false;
 async function refrescarDashboard() {
   if (_refrescando) return;
   _refrescando = true;
   state.refrescando = true; state.refrescoFallo = false;
   render(); // pinta ya "Actualizando…" en el botón
+  // ¿Hay una versión nueva del panel publicada? Entonces se recarga (guardando dónde estás) para bajar el código nuevo.
+  if (await hayVersionNueva()) { guardarPosicionParaRecarga(); location.reload(); return; }
   const scrollEl = document.scrollingElement || document.documentElement;
   const y = scrollEl ? scrollEl.scrollTop : 0;
   const respaldoClientes = state.clients;
