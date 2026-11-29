@@ -12668,7 +12668,7 @@ function nv2PerteneceATipo(alimento, key, tipo) {
 // marcados como `ligera: true` en el catálogo (avena, pan, lácteos, huevo, fruta, frutos secos...),
 // nunca arroz, patata, pollo o ternera. Comida/Cena siguen ofreciendo el catálogo completo.
 function nv2EsFranjaLigera(nombreComida) {
-  return nombreComida === "Desayuno" || nombreComida === "Media mañana" || nombreComida === "Merienda";
+  return nombreComida === "Desayuno" || nombreComida === "Media mañana" || nombreComida === "Merienda" || nombreComida === "Recena";
 }
 
 function nv2round1(n) { return Math.round(n * 10) / 10; }
@@ -12845,6 +12845,15 @@ const NUTRI_ESQUEMAS_COMIDAS_V2 = {
   6: [{ nombre: "Desayuno", hora: "08:00" }, { nombre: "Media mañana", hora: "11:00" }, { nombre: "Comida", hora: "14:00" }, { nombre: "Merienda", hora: "17:30" }, { nombre: "Cena", hora: "21:00" }, { nombre: "Comida extra", hora: "22:30" }],
   7: [{ nombre: "Desayuno", hora: "08:00" }, { nombre: "Media mañana", hora: "11:00" }, { nombre: "Comida", hora: "14:00" }, { nombre: "Merienda", hora: "17:30" }, { nombre: "Cena", hora: "21:00" }, { nombre: "Comida extra", hora: "22:30" }, { nombre: "Comida extra 2", hora: "23:30" }],
 };
+// Esquema de comidas efectivo de un cliente (nov 2026): el de su nº de comidas, pero con las comidas que Juan
+// ha marcado como "Recena" (est.tiposComida[idx] = "recena") renombradas. Una recena es una comida LIGERA
+// (yogur con avena, batido, chocolate...): usa los alimentos y platos de la franja merienda y su nota es "café o infusión".
+// En la app el cliente sigue viendo "Comida N" (nombreCliente va por posición), nunca el nombre de la franja.
+function nv2Esquema(est) {
+  const base = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const t = est.tiposComida || {};
+  return base.map((m, i) => t[i] === "recena" ? { ...m, nombre: "Recena" } : m);
+}
 const NUTRI_EXTRAS_INSTRUCCIONES_V2 = ["Añade 150–250 g de verduras al gusto.", "Puedes usar sal, especias, vinagre, limón, café o infusiones."];
 // Extras según la franja: verduras solo en Comida/Cena; café o infusión en Desayuno, Media mañana y Merienda.
 function nv2ExtrasInstruccionesV2(nombreComida) {
@@ -13149,7 +13158,7 @@ const NUTRI_CANDIDATOS_DEFAULT_V2 = (nombreComida) => {
 // "alimento virtual" cuyo macro/100g es la media ponderada de sus ingredientes
 // según su cantidad_base_g, y se escala como conjunto manteniendo esa proporción.
 // ══════════════════════════════════════════════════════════════════
-const NUTRI_NOMBRE_A_FRANJA_V3 = { 'Desayuno': 'desayuno', 'Media mañana': 'media_mañana', 'Comida': 'comida', 'Merienda': 'merienda', 'Cena': 'cena', 'Comida extra': 'cena', 'Comida extra 2': 'cena' };
+const NUTRI_NOMBRE_A_FRANJA_V3 = { 'Desayuno': 'desayuno', 'Media mañana': 'media_mañana', 'Comida': 'comida', 'Merienda': 'merienda', 'Cena': 'cena', 'Comida extra': 'cena', 'Comida extra 2': 'cena', 'Recena': 'merienda' };
 
 function nv2AlimentosByIdV3() {
   const map = {};
@@ -13301,7 +13310,7 @@ function construirPlanV3DesdeObjetivo(objetivoDiario, numComidas, candidatosPorC
 // sueltos. Se excluyen de la lista de disponibles los platos que contengan algún alimento marcado
 // como alergia/no-quiere de este cliente (nunca se le proponen, aunque estén marcados).
 function nv2CandidatosComida(est, comidaIdx, excluidosSet) {
-  const esquema = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esquema = nv2Esquema(est);
   const nombreComida = (esquema[comidaIdx] || {}).nombre;
   const franja = NUTRI_NOMBRE_A_FRANJA_V3[nombreComida];
   const disponibles = (state.nutriPlatos || []).filter(p =>
@@ -13462,6 +13471,11 @@ async function nv2CargarPreferenciasGuardadas(clienteId) {
       if (o.carbohidratos != null) est.objetivo.carbohidratos = Number(o.carbohidratos) || 0;
       if (o.diaSinEntreno && typeof o.diaSinEntreno === 'object') est.diaSinEntreno = dseNormalizar(o.diaSinEntreno);
       if ([3, 4, 5, 6, 7].includes(Number(o.numComidas))) est.numComidas = Number(o.numComidas);
+      if (o.tiposComida && typeof o.tiposComida === 'object') {
+        const nCom = (NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4]).length;
+        est.tiposComida = {};
+        Object.keys(o.tiposComida).forEach(k => { if (o.tiposComida[k] === 'recena' && Number.isInteger(Number(k)) && Number(k) >= 0 && Number(k) < nCom) est.tiposComida[Number(k)] = 'recena'; });
+      }
       if (Number(o.numDias) >= 1 && Number(o.numDias) <= 7) est.numDias = Number(o.numDias);
     }
   } catch (e) { /* columna aún sin crear */ }
@@ -13492,7 +13506,7 @@ function nv2PorcentajesDefault(numComidas) {
   return esquema.map(() => Math.round((100 / esquema.length) * 10) / 10);
 }
 function nv2GetPorcentajesComida(est) {
-  const esquema = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esquema = nv2Esquema(est);
   if (!Array.isArray(est.porcentajesComida) || est.porcentajesComida.length !== esquema.length) {
     est.porcentajesComida = nv2PorcentajesDefault(est.numComidas);
   }
@@ -13501,7 +13515,7 @@ function nv2GetPorcentajesComida(est) {
 // Ajustes de reparto por macro: { proteina: [%…], carbohidratos: [%…], grasa: [%…] } (solo los macros que Juan ha tocado).
 // Devuelve null si no hay ninguno válido (número de comidas distinto = se ignoran).
 function nv2AjustesMacroV4(est) {
-  const esquema = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esquema = nv2Esquema(est);
   const a = est.repartoMacroV4;
   if (!a || typeof a !== "object") return null;
   const out = {};
@@ -13838,7 +13852,16 @@ function nv2ActualizarObjetivoGKg(clienteId, campo, valor) {
   nv2GuardarObjetivoCliente(clienteId);
   render();
 }
-function nv2ActualizarNumComidas(clienteId, valor) { nv2Estado(clienteId).numComidas = Number(valor); nv2GuardarObjetivoCliente(clienteId); }
+function nv2ActualizarNumComidas(clienteId, valor) { const e = nv2Estado(clienteId); e.numComidas = Number(valor); e.tiposComida = {}; nv2GuardarObjetivoCliente(clienteId); }
+// Marca una comida como "recena" (ligera) o la devuelve a normal. Los candidatos por defecto dependen de la franja,
+// así que se reinician los de esa comida para que arranquen con los alimentos y platos de la franja nueva.
+function nv2CambiarTipoComida(clienteId, idx, tipo) {
+  const est = nv2Estado(clienteId);
+  if (!est.tiposComida) est.tiposComida = {};
+  if (tipo === 'recena') est.tiposComida[idx] = 'recena'; else delete est.tiposComida[idx];
+  [est.candidatosV4, est.frutaV4, est.acompV4, est.libreV4, est.candidatosPorComida].forEach(o => { if (o && typeof o === 'object') delete o[idx]; });
+  nv2GuardarObjetivoCliente(clienteId);
+}
 
 // Guarda el objetivo diario (proteína g/kg, grasa g/kg, carbos, nº comidas, nº días) en
 // clientes.objetivo_nutri_v2 (jsonb) cada vez que se cambia un campo — sin botón de guardar.
@@ -13850,6 +13873,7 @@ async function nv2GuardarObjetivoCliente(clienteId) {
     grasaGKg: est.objetivo.grasaGKg,
     carbohidratos: est.objetivo.carbohidratos,
     numComidas: est.numComidas,
+    tiposComida: est.tiposComida || {},
     numDias: est.numDias,
     diaSinEntreno: dseNormalizar(est.diaSinEntreno),
   };
@@ -14120,7 +14144,7 @@ function nv2SincronizarCatalogoV4() {
   // a las comidas cuya franja los admite, sin tocar lo que Juan hubiera desmarcado.
   Object.values(state.nutricionV2 || {}).forEach(est => {
     if (!est.candidatosV4) return;
-    const esquema = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+    const esquema = nv2Esquema(est);
     Object.keys(est.candidatosV4).forEach(idx => {
       const defecto = NUTRI_CANDIDATOS_DEFAULT_V2((esquema[idx] || {}).nombre);
       ["carbohidrato", "proteina", "grasa"].forEach(t => nuevas.forEach(k => {
@@ -14200,16 +14224,16 @@ function nv2ExcluidosEfectivosV4(clienteId) {
 function nv2CandidatosComidaV4(est, comidaIdx) {
   if (!est.candidatosV4 || est.candidatosV4Num !== est.numComidas) { est.candidatosV4 = {}; est.candidatosV4Num = est.numComidas; est.frutaV4 = {}; est.acompV4 = {}; est.libreV4 = {}; }
   if (!est.candidatosV4[comidaIdx]) {
-    const esquema = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+    const esquema = nv2Esquema(est);
     const d = NUTRI_CANDIDATOS_DEFAULT_V2((esquema[comidaIdx] || {}).nombre);
     est.candidatosV4[comidaIdx] = { carbohidrato: d.carbohidrato.slice(0, NUTRI_MAX_CANDIDATOS_V4), proteina: d.proteina.slice(0, NUTRI_MAX_CANDIDATOS_V4), grasa: d.grasa.slice(0, NUTRI_MAX_CANDIDATOS_V4), fruta: d.fruta.slice(0, NUTRI_MAX_CANDIDATOS_V4), acompanante: (d.acompanante || []).slice(0, NUTRI_MAX_CANDIDATOS_V4) };
   }
   if (!est.candidatosV4[comidaIdx].fruta) {
-    const esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+    const esq = nv2Esquema(est);
     est.candidatosV4[comidaIdx].fruta = NUTRI_CANDIDATOS_DEFAULT_V2((esq[comidaIdx] || {}).nombre).fruta.slice(0, NUTRI_MAX_CANDIDATOS_V4);
   }
   if (!est.candidatosV4[comidaIdx].acompanante) {
-    const esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+    const esq = nv2Esquema(est);
     est.candidatosV4[comidaIdx].acompanante = (NUTRI_CANDIDATOS_DEFAULT_V2((esq[comidaIdx] || {}).nombre).acompanante || []).slice(0, NUTRI_MAX_CANDIDATOS_V4);
   }
   // Los bloques principales no llevan fruta (tiene su bloque). Lo "para acompañar" NO se quita: sigue en su macro.
@@ -14220,7 +14244,7 @@ function nv2CandidatosComidaV4(est, comidaIdx) {
     if (limpia.length || !l.length) { est.candidatosV4[comidaIdx][t] = limpia; return; }
     // Todo lo que había marcado en este bloque ahora es fruta: en vez de dejar el bloque vacío se
     // vuelve a los alimentos principales por defecto de esa comida (se pueden cambiar a mano).
-    const esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+    const esq = nv2Esquema(est);
     est.candidatosV4[comidaIdx][t] = NUTRI_CANDIDATOS_DEFAULT_V2((esq[comidaIdx] || {}).nombre)[t].slice(0, NUTRI_MAX_CANDIDATOS_V4);
   });
   return est.candidatosV4[comidaIdx];
@@ -14289,7 +14313,7 @@ function nv2ToggleLibreV4(clienteId, comidaIdx, activa) {
       if (est.fijadosV4) delete est.fijadosV4[b.id];
       if (est.segundosV4) delete est.segundosV4[b.id];
     });
-    const esquema = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+    const esquema = nv2Esquema(est);
     dia.comidas[comidaIdx] = nv2ConstruirComidaV4(est, esquema[comidaIdx], comidaIdx, dia.id);
     nv2RenumerarComidasV4(est);
   }
@@ -14419,7 +14443,7 @@ function nv2CandidatosParaGenerarV4(est, comidaIdx) {
 // le dice cuánto le falta o le sobra respecto al objetivo del día. Si hay gramos válidos (los 3 macros, una cifra por comida)
 // mandan sobre los porcentajes; si no, todo funciona como siempre con el reparto por %.
 function nv2GramosComidaV4(est) {
-  const esquema = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esquema = nv2Esquema(est);
   const g = est.gramosComidaV4;
   if (!g || typeof g !== "object") return null;
   const ok = ["proteina", "carbohidratos", "grasa"].every(m => Array.isArray(g[m]) && g[m].length === esquema.length);
@@ -14429,7 +14453,7 @@ function nv2ActualizarGramosV4(clienteId, macro, comidaIdx, valor) {
   const est = nv2Estado(clienteId);
   if (!nv2GramosComidaV4(est)) {
     // Primera vez: se parte de lo que salía con el reparto por % (en gramos enteros) para no empezar de cero.
-    const esquema = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+    const esquema = nv2Esquema(est);
     const g = { proteina: [], carbohidratos: [], grasa: [] };
     esquema.forEach((_, i) => { const o = nv2ObjetivoComidaV4(est, i); g.proteina.push(Math.round(o.proteina)); g.carbohidratos.push(Math.round(o.carbohidratos)); g.grasa.push(Math.round(o.grasa)); });
     est.gramosComidaV4 = g;
@@ -14749,7 +14773,7 @@ function nv2AplicarExclusionesV4(clienteId, anteriorLista) {
   const est = nv2Estado(clienteId);
   const excl = nv2ExcluidosTotalesV4(clienteId);
   const liberados = Array.from(nv2NormalizarExcluidosV4(anteriorLista)).filter(k => !excl.has(k));
-  const esquema = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esquema = nv2Esquema(est);
   if (est.candidatosV4) {
     Object.keys(est.candidatosV4).forEach(idx => {
       const cand = est.candidatosV4[idx];
@@ -14881,7 +14905,7 @@ async function nv2GenerarV4(clienteId) {
   est.elecciones = {};
   est.fijadosV4 = {};
   est.segundosV4 = {};
-  const esquema = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esquema = nv2Esquema(est);
   const dias = [];
   // Un único plan tipo (oct 2026): la variedad la dan las alternativas de cada bloque, no los días.
   for (let diaIdx = 0; diaIdx < 1; diaIdx++) {
@@ -15162,7 +15186,7 @@ function nv2TesterDiagnosticoV4(m, porAlimento, tolPct) {
 
 // Qué se va a probar en cada comida: listas de alimentos por bloque, objetivo, bloques fijos...
 function nv2TesterPrepararV4(est) {
-  const esquema = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esquema = nv2Esquema(est);
   const comidasPlan = (est.planV4 && est.planV4.dias && est.planV4.dias[0] && est.planV4.dias[0].comidas) || [];
   return esquema.map((meta, idx) => {
     const obj = nv2ObjetivoComidaV4(est, idx);
@@ -16045,7 +16069,7 @@ function nv2VistaClienteV4Html(c, est) {
 // de platos; el reparto % y las exclusiones se siguen pintando arriba, compartidos.
 function nv2SeccionV4Html(c) {
   const est = nv2Estado(c.id);
-  const esquemaComidas = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esquemaComidas = nv2Esquema(est);
   return `
   <div class="card" style="margin-bottom:14px;padding:14px 16px;">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
@@ -16808,7 +16832,7 @@ function mcProblemasIngredientes(ings) {
   return out;
 }
 function mcAvisosCantidades(c) {
-  const est = nv2Estado(c.id), mc = mcEst(c.id), esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4], av = [];
+  const est = nv2Estado(c.id), mc = mcEst(c.id), esq = nv2Esquema(est), av = [];
   esq.forEach((meta, idx) => {
     if (!mc.principal[idx]) return;
     [mc.principal[idx], ...(mc.marcados[idx] || [])].forEach(id => {
@@ -17013,7 +17037,7 @@ function mcAltFilaHtml(c, mc, idx, platoId, i, ing) {
     </div>`;
   };
   const cand = mcAltCandidatos(ing), ids = new Set(cand.map(a => a.id));
-  const esq = NUTRI_ESQUEMAS_COMIDAS_V2[nv2Estado(c.id).numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4], nombreComida = (esq[idx] || {}).nombre;
+  const esq = nv2Esquema(nv2Estado(c.id)), nombreComida = (esq[idx] || {}).nombre;
   const { visibles, resto: masCand } = mcAltSeparar(c, ing, cand, ofrecidas, nombreComida), todos = !!mc.abierto['altall:' + idx + ':' + platoId + ':' + i];
   const verTodos = masCand.length ? `<div style="margin:4px 0;"><button class="btn btn-ghost btn-xs" onclick="mcAltVerTodos('${c.id}',${idx},'${platoId}',${i})">${todos ? '▲ Ocultar el resto' : '▼ Ver todos (' + masCand.length + ' más)'}</button> <span class="nu-hint">${todos ? 'Se enseñan también los de otras comidas y los que el cliente no quiere.' : 'Solo se enseñan los más parecidos que encajan en ' + esc(String(nombreComida || 'esta comida').toLowerCase()) + '.'}</span></div>` : '';
   const fuera = ofrecidas.filter(e => !ids.has(e.id)).map(e => alimentos.find(a => a.id === e.id)).filter(Boolean);
@@ -17146,7 +17170,7 @@ function mcSpread(ds) {
 }
 function mcListaDiaCore(c, idxs) {
   const est = nv2Estado(c.id), mc = mcEst(c.id);
-  const esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esq = nv2Esquema(est);
   const res = { fallo: '', n: {}, avisos: [] };
   const topeUp = k => mcTopeSent(mc, k, false), topeDn = k => mcTopeSent(mc, k, true);
   const mios = new Set(idxs);
@@ -17219,7 +17243,7 @@ function mcListaDiaCore(c, idxs) {
 async function mcCalcularLista(clienteId, idxSolo) {
   const c = (state.clients || []).find(x => String(x.id) === String(clienteId)); if (!c) return;
   try { await nv2CargarObjetivoDiarioV4(c.id); } catch (e) { /* sigue con el último objetivo conocido */ }
-  const est = nv2Estado(c.id), esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const est = nv2Estado(c.id), esq = nv2Esquema(est);
   const idxs = idxSolo !== undefined ? [idxSolo] : esq.map((_, i) => i);
   const r = mcListaDiaCore(c, idxs);
   const pocos = idxs.filter(i => r.n[i] !== undefined && r.n[i] < 1 + MC_MIN_EQUIV).map(i => `${esq[i].nombre} (${r.n[i]})`);
@@ -17241,7 +17265,7 @@ function mcGuardarComoPlato(clienteId, idx, platoId) {
 }
 function mcPlato(id) { return (state.nutriPlatos || []).find(p => p.id === id) || MC_PLATOS_CLIENTE[id] || null; }
 function mcFranjaDe(est, comidaIdx) {
-  const esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esq = nv2Esquema(est);
   return NUTRI_NOMBRE_A_FRANJA_V3[(esq[comidaIdx] || {}).nombre];
 }
 function mcDesv(plato, principal) {
@@ -17458,7 +17482,7 @@ function mcReglasHtml(c, mc, cb, esq) {
 }
 function mcCombosHtml(c, est, mc) {
   const cb = mcCombinaciones(est, mc); if (!cb) return '';
-  const esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esq = nv2Esquema(est);
   const orden = mc.comboOrden || 'cerca';
   const tUp = k => mcTopeSent(mc, k, false), tDn = k => mcTopeSent(mc, k, true);
   const fuera = (f) => MC_MACROS.some(([k]) => { const d = k === 'proteina' ? f.dp : k === 'carbo' ? f.dh : f.dg; return d > tUp(k) + 0.0001 || -d > tDn(k) + 0.0001; });
@@ -17535,7 +17559,7 @@ const mcFranjaDulce = nombreComida => /desayuno|media|merienda|snack|pasa/.test(
 function mcGenerarVariantes(c, idx, platoId) {
   const est = nv2Estado(c.id), mc = mcEst(c.id), p00 = mcPlato(platoId), ref = mcRefComida(est, idx);
   if (!p00 || !ref) return { error: 'No hay objetivo para esta comida (¿el cliente tiene peso registrado?).' };
-  const esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4], nombreComida = (esq[idx] || {}).nombre;
+  const esq = nv2Esquema(est), nombreComida = (esq[idx] || {}).nombre;
   const alimentos = state.nutriAlimentos || [], aById = id => alimentos.find(a => a.id === id);
   const p0 = { ...p00, ingredientes: mcMigrarExtras(p00.ingredientes || []) };
   const permitido = id => { const a = aById(id); return !!a && a.activo !== false && !mcExcluidosDePlato(c, { ingredientes: [{ alimento_id: id }] }).length && mcAltEsDeComida(id, nombreComida); };
@@ -17723,7 +17747,7 @@ function mcReadmitir(clienteId, idx, platoId) { const mc = mcEst(clienteId); mcL
 function mcOlvidarElecciones(mc, idxs) { idxs.forEach(i => { delete mc.quitados[i]; delete mc.anadidos[i]; }); }
 async function mcRecalcularDesdeCero(clienteId) {
   const c = (state.clients || []).find(x => String(x.id) === String(clienteId)); if (!c) return;
-  const est = nv2Estado(c.id), esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const est = nv2Estado(c.id), esq = nv2Esquema(est);
   mcOlvidarElecciones(mcEst(c.id), esq.map((_, i) => i));
   await mcCalcularLista(clienteId);
 }
@@ -17806,7 +17830,7 @@ function mcCopiaPlato(p, esPrincipal, ajustado, alts) {
 }
 function mcValidar(c) {
   const est = nv2Estado(c.id), mc = mcEst(c.id);
-  const esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esq = nv2Esquema(est);
   const errores = [];
   esq.forEach((meta, idx) => {
     const pr = mcPlatoAj(mc, idx, mc.principal[idx]);
@@ -17834,7 +17858,7 @@ function mcValidar(c) {
 }
 function mcConstruirDias(c) {
   const est = nv2Estado(c.id), mc = mcEst(c.id);
-  const esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esq = nv2Esquema(est);
   const comidas = esq.map((meta, idx) => {
     const pr = mcPlatoAj(mc, idx, mc.principal[idx]);
     const aj = id => !!(mc.ajustes[idx] || {})[id];
@@ -17873,7 +17897,7 @@ function mcRestPlato(p, carbObj) {
 // Devuelve { ok, motivo, dia, pedido, logrado, filas[], descartados[] }. No guarda nada.
 function mcConstruirDiaSinEntreno(c) {
   const est = nv2Estado(c.id), mc = mcEst(c.id), ds = dseNormalizar(est.diaSinEntreno);
-  const esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esq = nv2Esquema(est);
   const res = { ok: false, motivo: '', dia: null, pedido: 0, logrado: 0, filas: [], descartados: [], snap: null, gramos: { proteina: [], carbohidratos: [], grasa: [] } };
   const info = [];
   for (let idx = 0; idx < esq.length; idx++) {
@@ -18147,7 +18171,7 @@ function mcAplicarPendiente(c) {
 // Qué ha cambiado en el catálogo desde que se guardó el plan (el cliente sigue viendo su copia hasta volver a guardar).
 function mcAvisosCatalogo(c) {
   const mc = mcEst(c.id), g = mcVistaDe(nv2Estado(c.id)) === 'd' ? mc.guardadoD : mc.guardado; if (!g) return [];
-  const est = nv2Estado(c.id), esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const est = nv2Estado(c.id), esq = nv2Esquema(est);
   const av = [];
   g.comidas.forEach(cm => {
     const idx = parseInt(String(cm.id).replace(/\D/g, ''), 10) - 1;
@@ -18247,7 +18271,7 @@ function mcSeccionHtml(c, repartoHtml = '') {
   const est = nv2Estado(c.id), mc = mcEst(c.id);
   mcAplicarPendiente(c);
   mcAsegurarVista(c);
-  const esq = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esq = nv2Esquema(est);
   const platos = state.nutriPlatos || [];
   const macroTxt = m => MC_MACROS.map(([k, ab, , col]) => `<span style="color:${col};">${ab} ${Math.round(m[k])}</span>`).join(' · ');
 
@@ -18317,7 +18341,7 @@ function mcSeccionHtml(c, repartoHtml = '') {
   // Peor caso del día
   const { r, excesos, sinComb } = mcPeorCaso(est, mc);
   const hayPrincipal = Object.keys(mc.principal).length > 0;
-  const nomComTopes = i => esc(((NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4])[i] || {}).nombre || ('Comida ' + (Number(i) + 1)));
+  const nomComTopes = i => esc(((nv2Esquema(est))[i] || {}).nombre || ('Comida ' + (Number(i) + 1)));
   const bloqueTopes = (titulo, ayuda, arriba) => `<div style="flex:1;min-width:280px;border:1px solid #3a4555;border-radius:8px;padding:10px;">
     <div style="font-weight:700;font-size:13px;">${titulo}</div><div class="nu-hint" style="margin:2px 0 6px;">${ayuda}</div>
     <table class="nu-table" style="width:100%;font-size:12.5px;"><thead><tr><th style="text-align:left;">Macro</th><th>Peor caso</th><th>Tope</th><th>Queda</th></tr></thead><tbody>
@@ -18348,7 +18372,7 @@ function mcSeccionHtml(c, repartoHtml = '') {
   const peorHtml = !hayPrincipal ? '' : `
   ${topesHtml}
   ${sinComb ? '<div class="alert alert-error" style="margin-top:8px;font-size:12.5px;">⛔ Tus reglas de «no juntos» no dejan ninguna combinación posible: quita alguna.</div>' : ''}
-  ${excesos.length ? `<div class="alert alert-error" style="margin-top:8px;font-size:12.5px;">⛔ No se podrá guardar: ${excesos.map(e => `${e.nombre} ${e.sentido} (${mcFmtDesv(e.val)} g, tope ${e.tope})${e.pesa ? ` — pesa más ${esc((NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4])[e.pesa.idx].nombre)}: ${esc(e.pesa.plato)} ${mcFmtDesv(e.pesa.val)}` : ''}`).join(' · ')}. Pulsa «Calcular lista de platos» o quita platos con ✕.</div>` : '<div style="margin-top:8px;font-size:12.5px;color:#22c55e;">✅ El día cuadra dentro del tope.</div>'}`;
+  ${excesos.length ? `<div class="alert alert-error" style="margin-top:8px;font-size:12.5px;">⛔ No se podrá guardar: ${excesos.map(e => `${e.nombre} ${e.sentido} (${mcFmtDesv(e.val)} g, tope ${e.tope})${e.pesa ? ` — pesa más ${esc((nv2Esquema(est))[e.pesa.idx].nombre)}: ${esc(e.pesa.plato)} ${mcFmtDesv(e.pesa.val)}` : ''}`).join(' · ')}. Pulsa «Calcular lista de platos» o quita platos con ✕.</div>` : '<div style="margin-top:8px;font-size:12.5px;color:#22c55e;">✅ El día cuadra dentro del tope.</div>'}`;
 
   return `<details class="nu-box" style="margin-bottom:14px;" ${nv2DetAttr(c.id, 'mc_raiz', true)}>
     <summary>🍽 Menú cerrado <span class="nu-hint" style="font-weight:400;">(nuevo · lo que guardes aquí es lo que verá el cliente en la app)</span></summary>
@@ -18412,7 +18436,7 @@ function renderDetailNutricionV2Base(c) {
     if (!est.preferenciasCargando) nv2CargarPreferenciasGuardadas(c.id);
     return `<div class="card"><div class="empty">Cargando preferencias guardadas de nutrición…</div></div>`;
   }
-  const esquemaComidas = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const esquemaComidas = nv2Esquema(est);
 
   // Picker global de alergias/alimentos que no quiere (una sola lista para todo el catálogo,
   // no por comida) — ver nv2ToggleExcluido para el porqué de la columna separada _v2. Ahora lee
@@ -18442,7 +18466,7 @@ function renderDetailNutricionV2Base(c) {
     ${objDia.kcal > 0 ? "" : `<div class="nu-hint" style="margin-bottom:6px;color:#f59e0b;">⚠️ Todavía no hay objetivo del día: se está calculando, o el cliente no tiene peso registrado (ni en seguimiento ni peso inicial).</div>`}
     <div class="nu-hint" style="margin-bottom:6px;">Escribe los gramos que quieres en cada comida. A la derecha ves el total y lo que te falta (o te sobra) para llegar al objetivo del día; «cuadra» significa dentro del margen (10 % o unos gramos mínimos).${enGramos ? "" : " Ahora se reparte por porcentajes: al escribir un número pasas a gramos."}</div>
     <table class="nu-table">
-      <thead><tr><th></th>${esquemaComidas.map(meta => `<th>${esc(meta.nombre)}</th>`).join("")}<th>Total</th><th>Objetivo día</th><th>Te queda</th></tr></thead>
+      <thead><tr><th></th>${esquemaComidas.map((meta, i) => `<th>${esc(meta.nombre)}<br><select style="font-size:11px;margin-top:3px;" onchange="nv2CambiarTipoComida('${c.id}',${i},this.value)"><option value="normal" ${meta.nombre !== "Recena" ? "selected" : ""}>Normal</option><option value="recena" ${meta.nombre === "Recena" ? "selected" : ""}>Recena</option></select></th>`).join("")}<th>Total</th><th>Objetivo día</th><th>Te queda</th></tr></thead>
       <tbody>
         ${MACROS_REPARTO.map(([m, etq]) => {
           const suma = objsComida.reduce((x, o) => x + (o[m] || 0), 0);
