@@ -24813,13 +24813,34 @@ async function handleModalConfirm() {
 } // <--- AHORA SÍ: Esta llave cierra TODA la función de forma impecable.
      
 // ── API ──
-// El botón "Actualizar" del sidebar hace un recargado DE VERDAD (location.reload()), igual que el
-// botón de recargar del navegador — antes solo volvía a pedir clientes/sesiones (loadClients()) sin
-// tocar el resto del estado ni el código cargado, así que cualquier cosa colgada (un modal abierto,
-// un builder a medias) se quedaba ahí igual. Recargar la página entera es más lento pero es lo que
-// de verdad soluciona "esto está raro, quiero empezar de cero" sin tener que ir a la barra del navegador.
-function refrescarDashboard() {
-  location.reload();
+// Actualizar datos SIN recargar la página: vuelve a pedir los datos a Supabase y repinta, así te quedas
+// en la misma pantalla, pestaña, cliente, filtros y scroll. Para un reinicio total: recargar la pestaña del navegador.
+let _refrescando = false;
+async function refrescarDashboard() {
+  if (_refrescando) return;
+  _refrescando = true;
+  const btn = document.getElementById('sidebarRefreshBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Actualizando…'; }
+  const scrollEl = document.scrollingElement || document.documentElement;
+  const y = scrollEl ? scrollEl.scrollTop : 0;
+  try {
+    await loadClients();
+    if (state.screen === 'detail' && state.clientDetail && state.clientDetail.codigo) {
+      await loadClientDetail(state.clientDetail.codigo, { mantenerPantalla: true });
+    }
+    if (Array.isArray(state.biblioteca) && state.biblioteca.length) { try { await loadBiblioteca(); } catch (_) {} }
+    if (state.plantillasUsr != null && typeof cargarPlantillas === 'function') { try { await cargarPlantillas(); } catch (_) {} }
+  } catch (e) {
+    console.error(e);
+    // Si la actualización en caliente falla, se cae al recargado completo de siempre.
+    _refrescando = false;
+    location.reload();
+    return;
+  }
+  _refrescando = false;
+  const b2 = document.getElementById('sidebarRefreshBtn');
+  if (b2) { b2.disabled = false; b2.textContent = 'Actualizar datos'; }
+  if (scrollEl) scrollEl.scrollTop = y;
 }
 
 async function loadClients() {
