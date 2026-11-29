@@ -2915,7 +2915,8 @@ function renderSidebar() {
         ${navBtn({ id: 'guia', label: 'Guía' })}
       </nav>
       <div class="sidebar-footer">
-        <button class="btn-refresh" id="sidebarRefreshBtn" onclick="refrescarDashboard()">Actualizar datos</button>
+        <button class="btn-refresh" id="sidebarRefreshBtn" onclick="refrescarDashboard()" ${state.refrescando ? 'disabled' : ''}>${state.refrescando ? '⟳ Actualizando…' : 'Actualizar datos'}</button>
+        ${state.ultimaActualizacion ? `<div style="font-size:11px;color:${state.refrescoFallo ? '#f59e0b' : '#22c55e'};text-align:center;margin:-2px 0 6px;">${state.refrescoFallo ? '⚠️ Sin conexión: datos anteriores' : '✓ Actualizado a las ' + state.ultimaActualizacion}</div>` : ''}
         <button class="btn-logout" id="logoutBtn">Cerrar sesión</button>
       </div>
     </aside>`;
@@ -24960,27 +24961,31 @@ let _refrescando = false;
 async function refrescarDashboard() {
   if (_refrescando) return;
   _refrescando = true;
-  const btn = document.getElementById('sidebarRefreshBtn');
-  if (btn) { btn.disabled = true; btn.textContent = 'Actualizando…'; }
+  state.refrescando = true; state.refrescoFallo = false;
+  render(); // pinta ya "Actualizando…" en el botón
   const scrollEl = document.scrollingElement || document.documentElement;
   const y = scrollEl ? scrollEl.scrollTop : 0;
+  const respaldoClientes = state.clients;
   try {
     await loadClients();
-    if (state.screen === 'detail' && state.clientDetail && state.clientDetail.codigo) {
+    // loadClients() deja la lista vacía si Supabase falla: se conservan los datos que ya había en pantalla.
+    if ((!Array.isArray(state.clients) || state.clients.length === 0) && Array.isArray(respaldoClientes) && respaldoClientes.length > 0) {
+      state.clients = respaldoClientes; state.refrescoFallo = true;
+    } else if (state.screen === 'detail' && state.clientDetail && state.clientDetail.codigo) {
       await loadClientDetail(state.clientDetail.codigo, { mantenerPantalla: true });
     }
-    if (Array.isArray(state.biblioteca) && state.biblioteca.length) { try { await loadBiblioteca(); } catch (_) {} }
-    if (state.plantillasUsr != null && typeof cargarPlantillas === 'function') { try { await cargarPlantillas(); } catch (_) {} }
+    if (!state.refrescoFallo) {
+      if (Array.isArray(state.biblioteca) && state.biblioteca.length) { try { await loadBiblioteca(); } catch (_) {} }
+      if (state.plantillasUsr != null && typeof cargarPlantillas === 'function') { try { await cargarPlantillas(); } catch (_) {} }
+    }
   } catch (e) {
     console.error(e);
-    // Si la actualización en caliente falla, se cae al recargado completo de siempre.
-    _refrescando = false;
-    location.reload();
-    return;
+    state.refrescoFallo = true;
   }
   _refrescando = false;
-  const b2 = document.getElementById('sidebarRefreshBtn');
-  if (b2) { b2.disabled = false; b2.textContent = 'Actualizar datos'; }
+  state.refrescando = false;
+  state.ultimaActualizacion = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  render();
   if (scrollEl) scrollEl.scrollTop = y;
 }
 
