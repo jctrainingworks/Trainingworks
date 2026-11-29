@@ -761,6 +761,9 @@
 .nu-bar { position:sticky; top:0; z-index:40; display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:8px 14px; margin:0 0 12px; background:rgba(30,37,53,.95); backdrop-filter:blur(8px); border:1px solid var(--border); border-radius:12px; box-shadow:0 6px 18px rgba(0,0,0,.28); }
 @media (max-width:768px) { .nu-bar { top:var(--mobile-header-h); } }
 .nu-bar-title { font-family:'Bebas Neue'; font-size:26px; letter-spacing:1px; color:#fff; white-space:nowrap; }
+.nu-tipo-sel { -webkit-appearance:none; appearance:none; margin-top:4px; height:30px; padding:0 24px 0 10px; background:#161C27 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238A96AD' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 8px center; border:1px solid #34405A; border-radius:8px; color:var(--text); font-family:'DM Sans'; font-size:12px; font-weight:600; outline:none; max-width:100%; }
+.nu-tipo-sel:focus { border-color:var(--blue); }
+.nu-tipo-sel option { background:#212A39; color:var(--text); }
 .nu-bar select { flex:1 1 240px; max-width:380px; height:36px; padding:0 10px; background:#161C27; border:1px solid #34405A; border-radius:8px; color:var(--text); font-family:'DM Sans'; font-size:14px; outline:none; }
 .nu-bar select:focus { border-color:var(--blue); }
 .nu-muted { color:#9fb0c8; }
@@ -12849,10 +12852,14 @@ const NUTRI_ESQUEMAS_COMIDAS_V2 = {
 // ha marcado como "Recena" (est.tiposComida[idx] = "recena") renombradas. Una recena es una comida LIGERA
 // (yogur con avena, batido, chocolate...): usa los alimentos y platos de la franja merienda y su nota es "café o infusión".
 // En la app el cliente sigue viendo "Comida N" (nombreCliente va por posición), nunca el nombre de la franja.
+// Tipos de comida que se pueden elegir en el desplegable de cada comida (clave guardada -> nombre de franja).
+// Solo decide qué platos/alimentos salen y la nota de café/verduras; la app del cliente sigue viendo "Comida N".
+const NUTRI_TIPOS_COMIDA_V2 = { desayuno: "Desayuno", media_mañana: "Media mañana", comida: "Comida", merienda: "Merienda", cena: "Cena", recena: "Recena" };
+function nv2TipoClaveDeNombre(nombre) { return Object.keys(NUTRI_TIPOS_COMIDA_V2).find(k => NUTRI_TIPOS_COMIDA_V2[k] === nombre) || ""; }
 function nv2Esquema(est) {
   const base = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
   const t = est.tiposComida || {};
-  return base.map((m, i) => t[i] === "recena" ? { ...m, nombre: "Recena" } : m);
+  return base.map((m, i) => NUTRI_TIPOS_COMIDA_V2[t[i]] ? { ...m, nombre: NUTRI_TIPOS_COMIDA_V2[t[i]] } : m);
 }
 const NUTRI_EXTRAS_INSTRUCCIONES_V2 = ["Añade 150–250 g de verduras al gusto.", "Puedes usar sal, especias, vinagre, limón, café o infusiones."];
 // Extras según la franja: verduras solo en Comida/Cena; café o infusión en Desayuno, Media mañana y Merienda.
@@ -13474,7 +13481,7 @@ async function nv2CargarPreferenciasGuardadas(clienteId) {
       if (o.tiposComida && typeof o.tiposComida === 'object') {
         const nCom = (NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4]).length;
         est.tiposComida = {};
-        Object.keys(o.tiposComida).forEach(k => { if (o.tiposComida[k] === 'recena' && Number.isInteger(Number(k)) && Number(k) >= 0 && Number(k) < nCom) est.tiposComida[Number(k)] = 'recena'; });
+        Object.keys(o.tiposComida).forEach(k => { if (NUTRI_TIPOS_COMIDA_V2[o.tiposComida[k]] && Number.isInteger(Number(k)) && Number(k) >= 0 && Number(k) < nCom) est.tiposComida[Number(k)] = o.tiposComida[k]; });
       }
       if (Number(o.numDias) >= 1 && Number(o.numDias) <= 7) est.numDias = Number(o.numDias);
     }
@@ -13858,7 +13865,9 @@ function nv2ActualizarNumComidas(clienteId, valor) { const e = nv2Estado(cliente
 function nv2CambiarTipoComida(clienteId, idx, tipo) {
   const est = nv2Estado(clienteId);
   if (!est.tiposComida) est.tiposComida = {};
-  if (tipo === 'recena') est.tiposComida[idx] = 'recena'; else delete est.tiposComida[idx];
+  const base = NUTRI_ESQUEMAS_COMIDAS_V2[est.numComidas] || NUTRI_ESQUEMAS_COMIDAS_V2[4];
+  const porDefecto = base[idx] && nv2TipoClaveDeNombre(base[idx].nombre);
+  if (NUTRI_TIPOS_COMIDA_V2[tipo] && tipo !== porDefecto) est.tiposComida[idx] = tipo; else delete est.tiposComida[idx];
   [est.candidatosV4, est.frutaV4, est.acompV4, est.libreV4, est.candidatosPorComida].forEach(o => { if (o && typeof o === 'object') delete o[idx]; });
   nv2GuardarObjetivoCliente(clienteId);
 }
@@ -18466,7 +18475,7 @@ function renderDetailNutricionV2Base(c) {
     ${objDia.kcal > 0 ? "" : `<div class="nu-hint" style="margin-bottom:6px;color:#f59e0b;">⚠️ Todavía no hay objetivo del día: se está calculando, o el cliente no tiene peso registrado (ni en seguimiento ni peso inicial).</div>`}
     <div class="nu-hint" style="margin-bottom:6px;">Escribe los gramos que quieres en cada comida. A la derecha ves el total y lo que te falta (o te sobra) para llegar al objetivo del día; «cuadra» significa dentro del margen (10 % o unos gramos mínimos).${enGramos ? "" : " Ahora se reparte por porcentajes: al escribir un número pasas a gramos."}</div>
     <table class="nu-table">
-      <thead><tr><th></th>${esquemaComidas.map((meta, i) => `<th>${esc(meta.nombre)}<br><select style="font-size:11px;margin-top:3px;" onchange="nv2CambiarTipoComida('${c.id}',${i},this.value)"><option value="normal" ${meta.nombre !== "Recena" ? "selected" : ""}>Normal</option><option value="recena" ${meta.nombre === "Recena" ? "selected" : ""}>Recena</option></select></th>`).join("")}<th>Total</th><th>Objetivo día</th><th>Te queda</th></tr></thead>
+      <thead><tr><th></th>${esquemaComidas.map((meta, i) => `<th>${esc(meta.nombre)}<br><select class="nu-tipo-sel" onchange="nv2CambiarTipoComida('${c.id}',${i},this.value)">${Object.keys(NUTRI_TIPOS_COMIDA_V2).map(k => `<option value="${k}" ${NUTRI_TIPOS_COMIDA_V2[k] === meta.nombre ? "selected" : ""}>${NUTRI_TIPOS_COMIDA_V2[k]}</option>`).join("")}</select></th>`).join("")}<th>Total</th><th>Objetivo día</th><th>Te queda</th></tr></thead>
       <tbody>
         ${MACROS_REPARTO.map(([m, etq]) => {
           const suma = objsComida.reduce((x, o) => x + (o[m] || 0), 0);
