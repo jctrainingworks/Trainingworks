@@ -6253,8 +6253,12 @@ function metaResumenTendenciaHtml(metaLista) {
     } else {
     const clavesProgreso = exercisesWithData.map(ex => ex.nombre.replace(/[^a-zA-Z0-9]/g, '_'));
     const todosAbiertos = clavesProgreso.every(k => state.progresoAbiertos[k]);
+    const _resumenEj = exercisesWithData.map(ex => progresoResumenEjercicio(ex));
+    const _cuenta = (e) => _resumenEj.filter(r => r.estado === e).length;
+    const resumenProgreso = [['sube', '#22c55e', '↑', 'suben'], ['igual', '#94a3b8', '=', 'igual'], ['baja', '#ef4444', '↓', 'bajan'], ['nuevo', '#3b82f6', '★', 'nuevos']]
+      .filter(([e]) => _cuenta(e) > 0).map(([e, col, ic, txt]) => `<b style="color:${col};">${ic} ${_cuenta(e)}</b> ${txt}`).join(' &nbsp;·&nbsp; ');
     chartsHtml += `<div style="grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;">
-      <span style="color:#666;font-size:11px;">Toca un ejercicio para ver su gráfica &nbsp; ↑ sube &nbsp; = igual &nbsp; ↓ baja</span>
+      <span style="color:#98A5B8;font-size:12px;line-height:1.6;">${resumenProgreso}<br><span style="color:#666;font-size:11px;">Toca un ejercicio para ver su gráfica · la tendencia compara la última sesión con la anterior${_resumenEj.every(r => r.usaE1) ? ' usando el 1RM estimado (cuentan peso y reps)' : ''}</span></span>
       <span onclick="toggleProgresoTodos(${todosAbiertos ? 'false' : 'true'}, [${clavesProgreso.map(k => `'${k}'`).join(',')}])" style="cursor:pointer;font-size:11px;font-weight:700;padding:5px 10px;border-radius:8px;border:1px solid #3A4659;color:#3b82f6;white-space:nowrap;">${todosAbiertos ? 'Cerrar todos' : 'Abrir todos'}</span>
     </div>`;
     exercisesWithData.forEach(ex => {
@@ -6266,19 +6270,16 @@ function metaResumenTendenciaHtml(metaLista) {
       const prev = pesos.length > 1 ? pesos[pesos.length - 2] : null;
       const hayDescargaEnPeriodo = ex.data.some(d => d.en_descarga);
       const abierto = !!state.progresoAbiertos[base];
-      let tendencia, colorTend;
-      if (prev == null) { tendencia = '★ 1ª vez'; colorTend = '#3b82f6'; }
-      else if (last > prev) { tendencia = `↑ +${Math.round((last - prev) * 100) / 100}kg`; colorTend = '#22c55e'; }
-      else if (last < prev) { tendencia = `↓ ${Math.round((last - prev) * 100) / 100}kg`; colorTend = '#ef4444'; }
-      else { tendencia = '= igual'; colorTend = '#888'; }
+      const rs = progresoResumenEjercicio(ex);
 
       chartsHtml += `
         <div class="chart-card" style="grid-column:1/-1;background:#212A39;border-radius:12px;border:1px solid #34405A;overflow:hidden;">
           <div onclick="toggleProgresoEjercicio('${base}')" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 15px;cursor:pointer;">
             <div style="color:#fff;font-weight:700;font-size:14px;min-width:0;">${ex.nombre}</div>
             <div style="display:flex;align-items:center;gap:12px;white-space:nowrap;">
-              <span style="color:#3b82f6;font-size:13px;font-weight:700;">${last}kg</span>
-              <span style="color:${colorTend};font-size:12px;font-weight:700;">${tendencia}</span>
+              ${rs.spark}
+              <span style="color:#3b82f6;font-size:13px;font-weight:700;">${rs.ultimoTxt}</span>
+              <span style="color:${rs.color};font-size:12px;font-weight:700;min-width:64px;text-align:right;">${rs.tendencia}</span>
               <span style="color:#888;font-size:12px;">${abierto ? '▲' : '▼'}</span>
             </div>
           </div>
@@ -7707,6 +7708,33 @@ function toggleSesionFecha(clave) {
   state.sesionesAbiertas = { ...state.sesionesAbiertas, [clave]: !state.sesionesAbiertas[clave] };
   render();
 }
+// Resumen de un ejercicio para la lista de Progreso: serie a comparar (1RM estimado si todas las sesiones lo tienen,
+// así subir reps con el mismo peso cuenta como avance; si no, el peso), última serie top, tendencia y minigráfica.
+function progresoResumenEjercicio(ex) {
+  const d = ex.data || [];
+  const pesos = d.map(x => x.peso);
+  const usaE1 = d.length > 0 && d.every(x => x.e1rm != null && x.e1rm > 0);
+  const serie = usaE1 ? d.map(x => x.e1rm) : pesos;
+  const sLast = serie[serie.length - 1];
+  const sPrev = serie.length > 1 ? serie[serie.length - 2] : null;
+  const pct = sPrev > 0 ? (sLast - sPrev) / sPrev * 100 : 0;
+  const ultimo = d[d.length - 1] || {};
+  const ultimoTxt = `${ultimo.peso}kg` + (ultimo.reps ? ` × ${ultimo.reps}` : '');
+  let estado, tendencia, color;
+  if (sPrev == null) { estado = 'nuevo'; tendencia = '★ 1ª vez'; color = '#3b82f6'; }
+  else if (pct > 0.5) { estado = 'sube'; tendencia = `↑ +${Math.round(pct * 10) / 10}%`; color = '#22c55e'; }
+  else if (pct < -0.5) { estado = 'baja'; tendencia = `↓ ${Math.round(pct * 10) / 10}%`; color = '#ef4444'; }
+  else { estado = 'igual'; tendencia = '= igual'; color = '#888'; }
+  let spark = '';
+  if (serie.length >= 2) {
+    const W = 72, H = 24, mn = Math.min(...serie), mx = Math.max(...serie), rg = (mx - mn) || 1;
+    const pts = serie.map((v, i) => [Math.round(i / (serie.length - 1) * (W - 4) * 10) / 10 + 2, mx === mn ? H / 2 : Math.round((H - 4 - (v - mn) / rg * (H - 4)) * 10) / 10 + 2]);
+    const last = pts[pts.length - 1];
+    spark = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="flex:none;"><polyline points="${pts.map(q => q.join(',')).join(' ')}" fill="none" stroke="${color === '#888' ? '#64748b' : color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${last[0]}" cy="${last[1]}" r="2.4" fill="${color === '#888' ? '#94a3b8' : color}"/></svg>`;
+  }
+  return { estado, tendencia, color, ultimoTxt, spark, usaE1 };
+}
+
 function toggleProgresoEjercicio(base) {
   state.progresoAbiertos = { ...state.progresoAbiertos, [base]: !state.progresoAbiertos[base] };
   render();
