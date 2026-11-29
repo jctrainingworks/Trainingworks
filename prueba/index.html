@@ -6197,19 +6197,36 @@ function metaResumenTendenciaHtml(metaLista) {
   // cliente (sin filtros de rutina/ejercicio/fecha), para que el aviso salga directo arriba del todo.
   const { rutinaMesocicloMap: rutinaMesocicloMapEstancamiento, rutinaNombreMap: rutinaNombreMapEntrenos } = mesocicloMapsDeCliente(c);
   const rutinaCardioIdsEntrenos = new Set((c.rutinas || []).filter(r => r.es_cardio).map(r => String(r.id)));
-  const { ejerciciosEstancados: ejerciciosEstancadosFiltrado, ejerciciosEnBajada } = detectarEstancamiento(historialCompleto, sesionAnteriorMap, rutinaMesocicloMapEstancamiento, rutinaNombreMapEntrenos, rutinaCardioIdsEntrenos);
+  const { ejerciciosEstancados: ejerciciosEstancadosFiltrado, ejerciciosEnBajada, detalle: detalleEstancamiento } = detectarEstancamiento(historialCompleto, sesionAnteriorMap, rutinaMesocicloMapEstancamiento, rutinaNombreMapEntrenos, rutinaCardioIdsEntrenos);
+  // Ejercicios con aviso (bajada primero, luego estancados). Se usan para: chips clicables en los avisos,
+  // ordenar el desplegable y las listas con los avisados arriba, y la tarjeta de detalle de Entrenos.
+  const avisosLista = (detalleEstancamiento || []).filter(d => d.estado === 'bajada' || d.estado === 'estancado')
+    .sort((a, b) => (a.estado === b.estado ? 0 : (a.estado === 'bajada' ? -1 : 1)));
+  const avisoPorBase = new Map();
+  avisosLista.forEach(d => { if (!avisoPorBase.has(d.base) || d.estado === 'bajada') avisoPorBase.set(d.base, d.estado); });
+  const estadoAvisoDe = (nombre) => avisoPorBase.get(nombre) || avisoPorBase.get(String(nombre).split(' · ')[0]) || null;
+  const jsArg = (v) => JSON.stringify(v == null ? '' : String(v)).replace(/'/g, '\\u0027').replace(/</g, '\\u003c');
+  const badgeAviso = (estado) => estado === 'bajada'
+    ? '<span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;border:1px solid #ef4444;color:#ef4444;white-space:nowrap;">🔻 Baja</span>'
+    : estado === 'estancado'
+      ? '<span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;border:1px solid #ff9800;color:#ff9800;white-space:nowrap;">⚠️ Sin progreso</span>'
+      : '';
+  const chipsAviso = (estado, color) => avisosLista.filter(d => d.estado === estado).map(d =>
+    `<span onclick='irAEjercicioAviso(${jsArg(d.base)}, ${jsArg(d.rutinaId)})' title="Ver este ejercicio" style="cursor:pointer;display:inline-block;margin:2px 6px 2px 0;padding:3px 10px;border-radius:999px;border:1px solid ${color};color:#fff;font-size:12px;font-weight:700;">${esc(d.nombre)} ›</span>`).join('');
   const avisoEstancamientoHtml = ejerciciosEstancadosFiltrado.length > 0 ? `
     <div style="background:#2a1400;border:1px solid #ff9800;border-radius:12px;padding:14px 16px;margin-bottom:12px;">
-      <div style="color:#ff9800;font-weight:800;font-size:14px;margin-bottom:4px;">⚠️ Cuidado, esto no progresa</div>
+      <div style="color:#ff9800;font-weight:800;font-size:14px;margin-bottom:6px;">⚠️ Cuidado, esto no progresa</div>
+      <div style="margin-bottom:6px;">${chipsAviso('estancado', '#ff9800')}</div>
       <div style="color:#ddd;font-size:13px;line-height:1.5;">
-        <b>${ejerciciosEstancadosFiltrado.join(', ')}</b> lleva${ejerciciosEstancadosFiltrado.length === 1 ? '' : 'n'} varias sesiones seguidas sin ningún progreso (ni peso/reps, ni series de más). Puede que toque cambiar el estímulo (peso, técnica, ejercicio).
+        Lleva${ejerciciosEstancadosFiltrado.length === 1 ? '' : 'n'} varias sesiones seguidas sin ningún progreso (ni peso/reps, ni series de más). Puede que toque cambiar el estímulo (peso, técnica, ejercicio). <span style="color:#98A5B8;">Toca un ejercicio para verlo.</span>
       </div>
     </div>` : '';
   const avisoBajadaHtml = ejerciciosEnBajada.length > 0 ? `
     <div style="background:#2a0808;border:1px solid #ef4444;border-radius:12px;padding:14px 16px;margin-bottom:18px;">
-      <div style="color:#ef4444;font-weight:800;font-size:14px;margin-bottom:4px;">🔻 Rendimiento a la baja</div>
+      <div style="color:#ef4444;font-weight:800;font-size:14px;margin-bottom:6px;">🔻 Rendimiento a la baja</div>
+      <div style="margin-bottom:6px;">${chipsAviso('bajada', '#ef4444')}</div>
       <div style="color:#ddd;font-size:13px;line-height:1.5;">
-        <b>${ejerciciosEnBajada.join(', ')}</b> lleva${ejerciciosEnBajada.length === 1 ? '' : 'n'} 2 sesiones seguidas bajando (menos peso/reps y sin series de más). Vigila fatiga acumulada — puede tocar bajar volumen o meter una descarga.
+        Lleva${ejerciciosEnBajada.length === 1 ? '' : 'n'} 2 sesiones seguidas bajando (menos peso/reps y sin series de más). Vigila fatiga acumulada — puede tocar bajar volumen o meter una descarga. <span style="color:#98A5B8;">Toca un ejercicio para verlo.</span>
       </div>
     </div>` : '';
 
@@ -6275,9 +6292,15 @@ function metaResumenTendenciaHtml(metaLista) {
     const label = (m.nombre || 'Bloque') + (m.numero != null ? ` #${m.numero}` : '') + (esActivo ? ' (activo)' : '');
     return `<option value="${m.id}" ${String(filtroMesociclo) === String(m.id) ? 'selected' : ''}>${label}</option>`;
   }).join('');
-  const opcionesEjercicio = ejerciciosDelCliente.map(nombre =>
-    `<option value="${nombre.replace(/"/g, '&quot;')}" ${filtroEj === nombre ? 'selected' : ''}>${nombre}</option>`
-  ).join('');
+  const optEj = (nombre) => {
+    const est = avisoPorBase.get(nombre);
+    return `<option value="${nombre.replace(/"/g, '&quot;')}" ${filtroEj === nombre ? 'selected' : ''}>${est === 'bajada' ? '🔻 ' : (est === 'estancado' ? '⚠️ ' : '')}${nombre}</option>`;
+  };
+  const ejConAviso = ejerciciosDelCliente.filter(n => avisoPorBase.has(n)).sort((a, b) => (avisoPorBase.get(a) === avisoPorBase.get(b) ? 0 : (avisoPorBase.get(a) === 'bajada' ? -1 : 1)));
+  const ejSinAviso = ejerciciosDelCliente.filter(n => !avisoPorBase.has(n));
+  const opcionesEjercicio = ejConAviso.length
+    ? `<optgroup label="Con aviso">${ejConAviso.map(optEj).join('')}</optgroup><optgroup label="Resto">${ejSinAviso.map(optEj).join('')}</optgroup>`
+    : ejerciciosDelCliente.map(optEj).join('');
 
   const selEstilo = 'background:#212A39;color:#e2e8f0;border:1px solid #34405A;border-radius:8px;padding:7px 10px;font-size:12px;max-width:200px;';
   const lblEstilo = 'display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:#98A5B8;text-transform:uppercase;letter-spacing:.4px;';
@@ -6317,11 +6340,20 @@ function metaResumenTendenciaHtml(metaLista) {
       const alto = 170;
       // Número grande de cada tarjeta: el dato que importa de un vistazo (sustituye a las líneas de texto de abajo).
       const bigNum = (html, sub) => `<div style="display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;font-size:24px;font-weight:800;line-height:1.15;color:#fff;">${html}</div>${sub ? `<div style="font-size:12px;font-weight:600;margin-top:3px;">${sub}</div>` : ''}`;
+      // Flechita pequeña con el cambio respecto a la sesión anterior (verde sube, rojo baja, gris igual).
+      const deltaTxt = (vals) => {
+        const v = noNulos(vals);
+        if (v.length < 2) return '';
+        const dl = Math.round((v[v.length - 1] - v[v.length - 2]) * 10) / 10;
+        return dl > 0 ? `<small style="color:#22c55e;font-size:13px;font-weight:800;"> ↑${dl}</small>`
+          : dl < 0 ? `<small style="color:#ef4444;font-size:13px;font-weight:800;"> ↓${Math.abs(dl)}</small>`
+          : `<small style="color:#64748b;font-size:13px;font-weight:800;"> =</small>`;
+      };
       const bigPorSerie = (campo, u) => {
         const lineas = lineasPorSerieGrafica(ex.data, campo);
-        if (lineas.length === 1) return bigNum(`<span style="color:${lineas[0].color};">${ultimoDe(lineas[0].valores) ?? '—'}<small style="font-size:14px;font-weight:700;"> ${u}</small></span>`, `<span style="color:#98A5B8;">última sesión</span>`);
-        return bigNum(lineas.map(l => `<span style="color:${l.color};">S${l.nombre.replace('Serie ', '')} ${ultimoDe(l.valores) ?? '—'}</span>`).join('<span style="color:#475569;font-weight:400;">·</span>'),
-          `<span style="color:#98A5B8;">${u ? u + ' · ' : ''}última sesión</span>`);
+        if (lineas.length === 1) return bigNum(`<span style="color:${lineas[0].color};">${ultimoDe(lineas[0].valores) ?? '—'}<small style="font-size:14px;font-weight:700;"> ${u}</small>${deltaTxt(lineas[0].valores)}</span>`, `<span style="color:#98A5B8;">última sesión · flecha = cambio vs anterior</span>`);
+        return bigNum(lineas.map(l => `<span style="color:${l.color};">S${l.nombre.replace('Serie ', '')} ${ultimoDe(l.valores) ?? '—'}${deltaTxt(l.valores)}</span>`).join('<span style="color:#475569;font-weight:400;">·</span>'),
+          `<span style="color:#98A5B8;">${u ? u + ' · ' : ''}última sesión · flecha = vs anterior</span>`);
       };
       // 1RM: número actual + subida desde el inicio del periodo mostrado.
       const e1v = noNulos(e1rmVals);
@@ -6339,7 +6371,7 @@ function metaResumenTendenciaHtml(metaLista) {
       const infoEpley = `<span title="Epley: peso × (1 + reps/30) de la mejor serie de cada sesión. Si sube, avanzas aunque subas peso y bajen las reps." style="cursor:help;color:#64748b;font-weight:400;margin-left:6px;">ⓘ</span>`;
       // Tres tarjetas en fila del mismo tamaño: 1RM, peso por serie y reps por serie (+ nº de series solo si cambia).
       const metricas = [];
-      if (e1v.length) metricas.push({ key: 'e1rm', label: `1RM estimado${infoEpley}`, alto, big: e1Big });
+      if (e1v.length) metricas.push({ key: 'e1rm', label: `Fuerza estimada (1RM)${infoEpley}`, alto, big: e1Big });
       metricas.push({ key: 'peso', label: nSer > 1 ? 'Peso por serie' : 'Peso', alto, big: bigPorSerie('peso', 'kg') });
       metricas.push({ key: 'reps', label: nSer > 1 ? 'Reps por serie' : 'Reps', alto, big: bigPorSerie('reps', '') });
       if (seriesCambian) {
@@ -6349,6 +6381,23 @@ function metaResumenTendenciaHtml(metaLista) {
       const sel = metricas.some(m => m.key === state.progresoMetrica) ? state.progresoMetrica : metricas[0].key;
       const colorMetrica = { e1rm: '#f1f5f9', peso: '#60a5fa', reps: '#4ade80', series: '#f59e0b' };
       const nSes = ex.data.length;
+      // Cabecera clara: qué ejercicio es y cómo va, en una frase.
+      const rsEj = progresoResumenEjercicio(ex);
+      const estAv = estadoAvisoDe(ex.nombre);
+      const ver = estAv === 'bajada' ? { ic: '🔻', txt: 'Rendimiento a la baja', col: '#ef4444', frase: 'Lleva 2 sesiones seguidas bajando. Vigila la fatiga: puede tocar bajar volumen o meter una descarga.' }
+        : estAv === 'estancado' ? { ic: '⚠️', txt: 'Sin progreso', col: '#ff9800', frase: 'Varias sesiones seguidas sin mejorar ni peso/reps ni nº de series. Puede que toque cambiar el estímulo.' }
+        : rsEj.estado === 'sube' ? { ic: '📈', txt: 'Progresando', col: '#22c55e', frase: `Mejora ${rsEj.tendencia.replace('↑ ', '')} respecto a la sesión anterior.` }
+        : rsEj.estado === 'baja' ? { ic: '↓', txt: 'Ha bajado esta vez', col: '#f59e0b', frase: 'La última sesión salió peor que la anterior. Una sola vez puede ser ruido normal.' }
+        : rsEj.estado === 'nuevo' ? { ic: '★', txt: 'Primera sesión', col: '#3b82f6', frase: 'Aún no hay sesión anterior con la que comparar.' }
+        : { ic: '=', txt: 'Se mantiene', col: '#94a3b8', frase: 'Igual que la sesión anterior.' };
+      chartsHtml += `<div style="grid-column:1/-1;border:1px solid #34405A;border-left:4px solid ${ver.col};border-radius:12px;background:#212A39;padding:14px 16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div style="color:#fff;font-weight:800;font-size:18px;">${esc(ex.nombre)}</div>
+          <span style="font-size:12px;font-weight:800;padding:4px 12px;border-radius:999px;border:1px solid ${ver.col};color:${ver.col};">${ver.ic} ${ver.txt}</span>
+        </div>
+        <div style="color:#cbd5e1;font-size:13px;line-height:1.5;margin-top:6px;">${ver.frase}</div>
+        <div style="color:#64748b;font-size:11px;margin-top:6px;">${ex.data.length} sesión${ex.data.length === 1 ? '' : 'es'} en el periodo · toca una tarjeta de abajo para ver su gráfica</div>
+      </div>`;
       chartsHtml += `<div style="grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">` + metricas.map(m => {
         const activa = m.key === sel;
         return `<div onclick="setProgresoMetrica('${m.key}')" style="cursor:pointer;background:${activa ? '#1a2a44' : '#212A39'};padding:12px 14px;border-radius:12px;border:1px solid ${activa ? '#1e90ff' : '#34405A'};transition:all .15s;">
@@ -6366,10 +6415,37 @@ function metaResumenTendenciaHtml(metaLista) {
           <div style="height:260px;margin-top:10px;"><canvas id="chart_${sel}_${base}"></canvas></div>
           ${hayDescargaEnPeriodo ? `<div style="color:#ffb400;font-size:10px;margin-top:6px;">🔻 Puntos en naranja = sesión de descarga</div>` : ''}
         </div>`;
+      // Últimas sesiones en tabla: fecha + series, coloreadas contra la sesión anterior.
+      const colCmp = { sube: '#22c55e', baja: '#ef4444', igual: '#94a3b8', nuevo: '#3b82f6', na: '#94a3b8' };
+      const icCmp = { sube: '↑', baja: '↓', igual: '=', nuevo: '', na: '' };
+      const filasSes = ex.data.map((d, j) => {
+        const prevD = j > 0 ? ex.data[j - 1] : null;
+        const ss = (d.series || []).map((se, i) => {
+          const pv = prevD && (prevD.series || [])[i];
+          const cmp = compararSerie({ peso: se.peso, reps: se.reps }, pv ? { peso: pv.peso, reps: pv.reps } : undefined);
+          const t = se.peso != null && se.reps != null ? `${se.peso}kg × ${se.reps}` : '—';
+          return `<span style="color:${colCmp[cmp.tipo]};font-weight:700;font-size:13px;white-space:nowrap;">${t} ${icCmp[cmp.tipo]}</span>`;
+        }).join('<span style="color:#475569;"> · </span>');
+        const fch = (d.fecha && typeof formatDateShort === 'function') ? formatDateShort(d.fecha) : '';
+        return `<div style="display:flex;gap:12px;align-items:baseline;padding:6px 0;border-top:1px solid #2b3648;">
+          <span style="color:#98A5B8;font-size:12px;min-width:58px;">${fch}</span>
+          <span style="display:flex;flex-wrap:wrap;gap:2px 0;flex:1;">${ss}</span>
+          ${d.en_descarga ? '<span style="color:#ffb400;font-size:11px;white-space:nowrap;">🔻 descarga</span>' : ''}
+        </div>`;
+      }).slice(-6).reverse().join('');
+      chartsHtml += `<div class="chart-card" style="grid-column:1/-1;background:#212A39;padding:14px 15px;border-radius:12px;border:1px solid #34405A;">
+        <div style="color:#98A5B8;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px;">Últimas sesiones</div>
+        ${filasSes}
+        <div style="color:#64748b;font-size:11px;margin-top:6px;">Verde ↑ mejora · rojo ↓ baja · gris = igual, comparado con la sesión anterior (serie a serie)</div>
+      </div>`;
     } else {
-    const clavesProgreso = exercisesWithData.map(ex => ex.nombre.replace(/[^a-zA-Z0-9]/g, '_'));
-    const todosAbiertos = clavesProgreso.every(k => state.progresoAbiertos[k]);
-    const _resumenEj = exercisesWithData.map(ex => progresoResumenEjercicio(ex));
+    // Los ejercicios con aviso van primero (bajada, luego estancados) y se muestran abiertos por defecto.
+    const rangoAviso = (nombre) => { const e = estadoAvisoDe(nombre); return e === 'bajada' ? 0 : (e === 'estancado' ? 1 : 2); };
+    const listaProg = exercisesWithData.map((ex, i) => ({ ex, i })).sort((a, b) => (rangoAviso(a.ex.nombre) - rangoAviso(b.ex.nombre)) || (a.i - b.i)).map(o => o.ex);
+    const abiertoDe = (ex) => { const k = ex.nombre.replace(/[^a-zA-Z0-9]/g, '_'); return state.progresoAbiertos[k] !== undefined ? !!state.progresoAbiertos[k] : !!estadoAvisoDe(ex.nombre); };
+    const clavesProgreso = listaProg.map(ex => ex.nombre.replace(/[^a-zA-Z0-9]/g, '_'));
+    const todosAbiertos = listaProg.every(abiertoDe);
+    const _resumenEj = listaProg.map(ex => progresoResumenEjercicio(ex));
     const _cuenta = (e) => _resumenEj.filter(r => r.estado === e).length;
     const resumenProgreso = [['sube', '#22c55e', '↑', 'suben'], ['igual', '#94a3b8', '=', 'igual'], ['baja', '#ef4444', '↓', 'bajan'], ['nuevo', '#3b82f6', '★', 'nuevos']]
       .filter(([e]) => _cuenta(e) > 0).map(([e, col, ic, txt]) => `<b style="color:${col};">${ic} ${_cuenta(e)}</b> ${txt}`).join(' &nbsp;·&nbsp; ');
@@ -6377,21 +6453,28 @@ function metaResumenTendenciaHtml(metaLista) {
       <span style="color:#98A5B8;font-size:12px;line-height:1.6;">${resumenProgreso}<br><span style="color:#666;font-size:11px;">Toca un ejercicio para ver su gráfica · la tendencia compara la última sesión con la anterior${_resumenEj.every(r => r.usaE1) ? ' usando el 1RM estimado (cuentan peso y reps)' : ''}</span></span>
       <span onclick="toggleProgresoTodos(${todosAbiertos ? 'false' : 'true'}, [${clavesProgreso.map(k => `'${k}'`).join(',')}])" style="cursor:pointer;font-size:11px;font-weight:700;padding:5px 10px;border-radius:8px;border:1px solid #3A4659;color:#3b82f6;white-space:nowrap;">${todosAbiertos ? 'Cerrar todos' : 'Abrir todos'}</span>
     </div>`;
-    exercisesWithData.forEach(ex => {
+    let grupoPrevio = null;
+    listaProg.forEach(ex => {
       const base = ex.nombre.replace(/[^a-zA-Z0-9]/g, '_');
       const canvasId = 'chart_' + base;
       const pesos = ex.data.map(d => d.peso);
+      const estAvEj = estadoAvisoDe(ex.nombre);
+      const grupoActual = estAvEj ? 'aviso' : 'resto';
+      if (listaProg.some(e => estadoAvisoDe(e.nombre)) && grupoActual !== grupoPrevio) {
+        chartsHtml += `<div style="grid-column:1/-1;color:#98A5B8;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;margin-top:${grupoPrevio ? '10px' : '0'};">${grupoActual === 'aviso' ? '🎯 A revisar' : 'Resto de ejercicios'}</div>`;
+      }
+      grupoPrevio = grupoActual;
       const max = Math.max(...pesos);
       const last = pesos[pesos.length - 1];
       const prev = pesos.length > 1 ? pesos[pesos.length - 2] : null;
       const hayDescargaEnPeriodo = ex.data.some(d => d.en_descarga);
-      const abierto = !!state.progresoAbiertos[base];
+      const abierto = abiertoDe(ex);
       const rs = progresoResumenEjercicio(ex);
 
       chartsHtml += `
-        <div class="chart-card" style="grid-column:1/-1;background:#212A39;border-radius:12px;border:1px solid #34405A;overflow:hidden;">
-          <div onclick="toggleProgresoEjercicio('${base}')" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 15px;cursor:pointer;">
-            <div style="color:#fff;font-weight:700;font-size:14px;min-width:0;">${ex.nombre}</div>
+        <div class="chart-card" style="grid-column:1/-1;background:#212A39;border-radius:12px;border:1px solid #34405A;${estAvEj ? `border-left:4px solid ${estAvEj === 'bajada' ? '#ef4444' : '#ff9800'};` : ''}overflow:hidden;">
+          <div onclick="toggleProgresoEjercicio('${base}', ${abierto})" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 15px;cursor:pointer;">
+            <div style="color:#fff;font-weight:700;font-size:14px;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${ex.nombre} ${badgeAviso(estAvEj)}</div>
             <div style="display:flex;align-items:center;gap:12px;white-space:nowrap;">
               ${rs.spark}
               <span style="color:#3b82f6;font-size:13px;font-weight:700;">${rs.ultimoTxt}</span>
@@ -6445,12 +6528,13 @@ function metaResumenTendenciaHtml(metaLista) {
     const _clave = (s) => {
       const r = _rutinasOrd.get(String(s.rutina_id ?? ''));
       const o = _ordEj.get(String(s.rutina_id ?? '') + '||' + s.ejercicio);
-      return [r ? (r.es_cardio ? 2 : 1) : 3, r ? (r.orden ?? 0) : 0, o == null ? 9999 : o];
+      const est = avisoPorBase.get(s.ejercicio);
+      return [est ? (est === 'bajada' ? 0 : 1) : 2, r ? (r.es_cardio ? 2 : 1) : 3, r ? (r.orden ?? 0) : 0, o == null ? 9999 : o];
     };
     ordenClaves.forEach(k => {
       grupos[k].sesiones = grupos[k].sesiones
         .map((s, i) => ({ s, i, k: _clave(s) }))
-        .sort((a, b) => (a.k[0] - b.k[0]) || (a.k[1] - b.k[1]) || (a.k[2] - b.k[2]) || (a.i - b.i))
+        .sort((a, b) => (a.k[0] - b.k[0]) || (a.k[1] - b.k[1]) || (a.k[2] - b.k[2]) || (a.k[3] - b.k[3]) || (a.i - b.i))
         .map(x => x.s);
     });
   }
@@ -6524,7 +6608,7 @@ function metaResumenTendenciaHtml(metaLista) {
           ${grupo.sesiones.map(s => `
             <div class="history-session" style="margin-bottom:10px;padding:12px;border:1px solid #34405A;border-radius:10px;background:#000;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
-                <div style="font-weight:700;color:#3b82f6;font-size:14px;">${s.ejercicio}</div>
+                <div style="font-weight:700;color:#3b82f6;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${s.ejercicio} ${badgeAviso(avisoPorBase.get(s.ejercicio))}</div>
                 <div style="display:flex;align-items:center;gap:8px;">
                   ${s.id != null ? `<span onclick="event.stopPropagation();toggleSesionDescarga('${s.id}', ${!!s.en_descarga})" style="cursor:pointer;font-size:10px;font-weight:700;padding:3px 8px;border-radius:6px;border:1px solid ${s.en_descarga ? '#ffb400' : '#333'};color:${s.en_descarga ? '#ffb400' : '#888'};white-space:nowrap;">${s.en_descarga ? '🔻 Descarga' : 'Marcar descarga'}</span>` : ''}
                   ${s.id != null ? `<span onclick="event.stopPropagation();abrirCambiarEjercicioSesion('${s.id}', '${(s.ejercicio || '').replace(/'/g, "\\'")}')" title="Editar ejercicio, pesos y repeticiones de esta sesión" style="cursor:pointer;color:#3b82f6;font-size:13px;">✏️</span>` : ''}
@@ -6537,6 +6621,42 @@ function metaResumenTendenciaHtml(metaLista) {
         </div>` : ''}
       </div>`;
   };
+
+  // 🎯 Detalle de los ejercicios con aviso: sus últimas 3 sesiones a la vista, sin tener que buscarlos.
+  const fechaCorta = (f) => (f && typeof formatDateShort === 'function') ? formatDateShort(f) : '';
+  const serieCompactaHtml = (s) => {
+    const act = parseSeriesDetalle(s.series);
+    const ant = sesionAnteriorMap.get(s);
+    const antS = ant ? parseSeriesDetalle(ant.series) : [];
+    const col = { sube: '#22c55e', baja: '#ef4444', igual: '#94a3b8', nuevo: '#3b82f6', na: '#94a3b8' };
+    const ic = { sube: '↑', baja: '↓', igual: '=', nuevo: '★', na: '' };
+    return act.map(se => {
+      const cmp = compararSerie(se, antS[se.serie - 1]);
+      const t = se.seg != null ? `${se.seg}seg` : (se.peso != null && se.reps != null ? `${se.peso}kg × ${se.reps}` : se.texto);
+      return `<span style="color:${col[cmp.tipo]};font-weight:700;font-size:13px;white-space:nowrap;">${t} ${ic[cmp.tipo]}</span>`;
+    }).join('<span style="color:#475569;"> · </span>');
+  };
+  const avisosDetalleHtml = (!filtroEj && avisosLista.length) ? `
+    <div style="margin:4px 0 18px;">
+      <div style="color:#98A5B8;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px;">🎯 Ejercicios a revisar · últimas sesiones</div>
+      ${avisosLista.map(d => {
+        const color = d.estado === 'bajada' ? '#ef4444' : '#ff9800';
+        const ult = d.lista.slice(-3).reverse();
+        return `<div style="border:1px solid #34405A;border-left:4px solid ${color};border-radius:12px;background:#0f1620;padding:12px 14px;margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span style="color:#fff;font-weight:800;font-size:14px;">${esc(d.nombre)}</span>${badgeAviso(d.estado)}</div>
+            <div style="display:flex;gap:6px;">
+              <span onclick='irAEjercicioAviso(${jsArg(d.base)}, ${jsArg(d.rutinaId)}, "entrenos")' style="cursor:pointer;font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;border:1px solid #3A4659;color:#3b82f6;">Ver historial</span>
+              <span onclick='irAEjercicioAviso(${jsArg(d.base)}, ${jsArg(d.rutinaId)}, "progreso")' style="cursor:pointer;font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;border:1px solid #3A4659;color:#3b82f6;">📈 Progreso</span>
+            </div>
+          </div>
+          ${ult.map(x => `<div style="display:flex;gap:12px;align-items:baseline;padding:4px 0;border-top:1px solid #1d2636;">
+            <span style="color:#888;font-size:12px;min-width:54px;">${fechaCorta(x.fecha)}</span>
+            <span style="display:flex;flex-wrap:wrap;gap:2px 0;">${serieCompactaHtml(x)}</span>
+          </div>`).join('')}
+        </div>`;
+      }).join('')}
+    </div>` : '';
 
   const nombreMesocicloFiltro = filtroMesociclo !== 'todos' ? mesocicloNombreMap.get(String(filtroMesociclo)) : '';
   const etiquetaFiltro = [nombreMesocicloFiltro, filtroEj].filter(Boolean).join(' — ');
@@ -6555,7 +6675,7 @@ function metaResumenTendenciaHtml(metaLista) {
   if (state.historialVista === 'progreso') {
     return vistaConFiltros + avisoEstancamientoHtml + avisoBajadaHtml + chartsHtml;
   }
-  return vistaConFiltros + btnRegistrarSesion + avisoEstancamientoHtml + avisoBajadaHtml + sesionesHtml;
+  return vistaConFiltros + btnRegistrarSesion + avisoEstancamientoHtml + avisoBajadaHtml + avisosDetalleHtml + sesionesHtml;
 }
 
 // ── Sub-vista: 📏 Seguimiento corporal (peso + perímetros, de nutrición y de check-ins) ──
@@ -7859,6 +7979,16 @@ function initChartsCorporal(datos) {
 
 function setHistorialRango(rango) { state.historialRango = rango; render(); }
 function setHistorialEjercicio(nombre) { state.historialEjercicio = nombre; render(); }
+// Salta directamente a un ejercicio con aviso: ajusta el bloque (mesociclo) de su rutina para que aparezca
+// en el desplegable, lo selecciona y, si se indica, cambia de vista (entrenos/progreso).
+function irAEjercicioAviso(base, rutinaId, vista) {
+  const c = state.clientDetail || {};
+  const r = (c.rutinas || []).find(x => String(x.id) === String(rutinaId));
+  state.historialMesociclo = (r && r.mesociclo_id != null) ? String(r.mesociclo_id) : 'todos';
+  state.historialEjercicio = base;
+  if (vista) state.historialVista = vista;
+  render();
+}
 function setHistorialMesociclo(mesocicloId) { state.historialMesociclo = mesocicloId; state.historialEjercicio = ''; render(); }
 function setHistorialVista(vista) { state.historialVista = vista; render(); }
 function setProgresoMetrica(k) { state.progresoMetrica = k; render(); }
@@ -7893,8 +8023,8 @@ function progresoResumenEjercicio(ex) {
   return { estado, tendencia, color, ultimoTxt, spark, usaE1 };
 }
 
-function toggleProgresoEjercicio(base) {
-  state.progresoAbiertos = { ...state.progresoAbiertos, [base]: !state.progresoAbiertos[base] };
+function toggleProgresoEjercicio(base, abiertoActual) {
+  state.progresoAbiertos = { ...state.progresoAbiertos, [base]: !abiertoActual };
   render();
 }
 function toggleProgresoTodos(abrir, claves) {
@@ -20980,9 +21110,10 @@ function dibujarChartMetrica(canvasId, labels, valores, color, unidad = '', flag
         data: valores,
         borderColor: color,
         backgroundColor: color + '1A',
-        fill: true,
-        tension: 0.4,
-        pointRadius: 4,
+        fill: false,
+        tension: 0.3,
+        borderWidth: 3,
+        pointRadius: 5,
         pointBackgroundColor: puntoColores,
         pointBorderColor: puntoColores
       }]
@@ -21007,7 +21138,7 @@ function dibujarChartMetrica(canvasId, labels, valores, color, unidad = '', flag
         }
       },
       scales: {
-        y: { beginAtZero: !!opts.desdeCero, grid: { color: '#222' }, ticks: opts.enteros ? { color: '#666', precision: 0, stepSize: 1 } : { color: '#666' }, grace: (lineas && lineas.length > 1) ? '12%' : (opts.enteros ? '15%' : (opts.desdeCero ? '15%' : 0)) },
+        y: { beginAtZero: !!opts.desdeCero, grid: { color: '#222' }, ticks: opts.enteros ? { color: '#666', precision: 0, stepSize: 1 } : { color: '#666' }, grace: (lineas && lineas.length > 1) ? '12%' : (opts.enteros ? '15%' : (opts.desdeCero ? '15%' : '12%')) },
         x: { offset: true, grid: { display: false }, ticks: { color: '#666' } }
       }
     }
@@ -21074,13 +21205,13 @@ function initCharts(data) {
     // Peso y reps: una línea por serie (posición). Con una sola serie queda la línea de siempre.
     const lineasPeso = lineasPorSerieGrafica(datosOrdenados, 'peso');
     const lineasReps = lineasPorSerieGrafica(datosOrdenados, 'reps');
-    dibujarChartMetrica('chart_peso_' + base, labels, lineasPeso[0].valores, '#60a5fa', 'kg', flags, marcas, lineasPeso, { desdeCero: true });
-    dibujarChartMetrica('chart_reps_' + base, labels, lineasReps[0].valores, '#4ade80', '', flags, marcas, lineasReps, { desdeCero: true });
+    dibujarChartMetrica('chart_peso_' + base, labels, lineasPeso[0].valores, '#60a5fa', 'kg', flags, marcas, lineasPeso);
+    dibujarChartMetrica('chart_reps_' + base, labels, lineasReps[0].valores, '#4ade80', '', flags, marcas, lineasReps);
     if (new Set(datosOrdenados.map(d => d.numSeries)).size > 1) {
       dibujarChartMetrica('chart_series_' + base, labels, datosOrdenados.map(d => d.numSeries), '#f59e0b', '', flags, marcas, null, { enteros: true, desdeCero: true });
     }
     if (datosOrdenados.some(d => d.e1rm > 0)) {
-      dibujarChartMetrica('chart_e1rm_' + base, labels, datosOrdenados.map(d => d.e1rm), '#f1f5f9', 'kg', flags, marcas, null, { desdeCero: true });
+      dibujarChartMetrica('chart_e1rm_' + base, labels, datosOrdenados.map(d => d.e1rm), '#f1f5f9', 'kg', flags, marcas, null);
     }
   } else {
     // Varios ejercicios a la vez (vista general, sin filtrar por ejercicio) → 1 gráfica de peso c/u, como antes.
