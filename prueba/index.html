@@ -4436,6 +4436,128 @@ function renderAvisosEntrenamientoCard() {
     </div>`;
 }
 
+// ── Dashboard: "Cómo van mis clientes" ──
+// Por cada cliente activo: última sesión y cuántos ejercicios suben / igual / bajan (última sesión vs la anterior
+// del MISMO ejercicio en la MISMA rutina, con 1RM estimado, ignorando sesiones de descarga y mirando solo los últimos
+// 60 días). Reutiliza construirDatosGraficasEntreno + progresoResumenEjercicio, los mismos que Historial › Progreso.
+let _dashProgCache = { ref: null, n: -1, val: null };
+function dashResumenClientes() {
+  const ses = state.dashSesiones || [];
+  const nCli = (state.clients || []).length;
+  if (_dashProgCache.ref === ses && _dashProgCache.n === nCli && _dashProgCache.val) return _dashProgCache.val;
+  const hoy = new Date();
+  const desde = new Date(hoy); desde.setDate(hoy.getDate() - 60);
+  const filas = (state.clients || [])
+    .filter(c => !c.es_demo && (c.estado_cliente || '').toUpperCase() === 'ACTIVO')
+    .map(c => {
+      const suyas = ses.filter(s => s.codigo_cliente === c.codigo && s.fecha);
+      let ultima = null;
+      suyas.forEach(s => { const f = new Date(s.fecha); if (!ultima || f > ultima) ultima = f; });
+      const dias = ultima ? Math.floor((hoy - ultima) / 86400000) : null;
+      const porRutina = {};
+      suyas.filter(s => !s.en_descarga && s.series_detalle && new Date(s.fecha) >= desde).forEach(s => {
+        (porRutina[String(s.rutina_id ?? '')] = porRutina[String(s.rutina_id ?? '')] || []).push({
+          fecha: s.fecha, ejercicio: s.ejercicio, series: s.series_detalle, rutina_id: s.rutina_id ?? null, en_descarga: false
+        });
+      });
+      const cuenta = { sube: 0, igual: 0, baja: 0 };
+      Object.values(porRutina).forEach(hist => {
+        const mapa = construirDatosGraficasEntreno(hist);
+        Object.values(mapa).forEach(data => {
+          const datos = data.sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+          if (!datos.some(d => d.peso > 0) || datos.length < 2) return;
+          const r = progresoResumenEjercicio({ data: datos });
+          if (cuenta[r.estado] != null) cuenta[r.estado]++;
+        });
+      });
+      const total = cuenta.sube + cuenta.igual + cuenta.baja;
+      let estado = 'sin', etiqueta = 'Sin datos', color = '#64748b';
+      if (total > 0) {
+        if (cuenta.baja / total >= 0.4) { estado = 'baja'; etiqueta = 'Bajando'; color = '#ef4444'; }
+        else if (cuenta.sube / total >= 0.3) { estado = 'sube'; etiqueta = 'Progresando'; color = '#22c55e'; }
+        else { estado = 'igual'; etiqueta = 'Sin cambios'; color = '#f59e0b'; }
+      }
+      return { c, dias, cuenta, total, estado, etiqueta, color };
+    });
+  const orden = { baja: 0, igual: 1, sin: 2, sube: 3 };
+  filas.sort((a, b) => (orden[a.estado] - orden[b.estado]) || ((b.dias ?? 999) - (a.dias ?? 999)));
+  _dashProgCache = { ref: ses, n: nCli, val: filas };
+  return filas;
+}
+
+function renderComoVanClientesCard() {
+  const filas = dashResumenClientes().slice(0, 8);
+  const fila = (f) => {
+    const { c, dias, cuenta, total } = f;
+    const pct = (n) => total ? Math.round(n / total * 1000) / 10 : 0;
+    const barra = total
+      ? `<div style="display:flex;height:6px;border-radius:3px;overflow:hidden;width:110px;background:#1f2a3d;"><div style="width:${pct(cuenta.sube)}%;background:#22c55e;"></div><div style="width:${pct(cuenta.igual)}%;background:#64748b;"></div><div style="width:${pct(cuenta.baja)}%;background:#ef4444;"></div></div>`
+      : '';
+    const ultima = dias == null ? 'sin registros' : dias === 0 ? 'entrenó hoy' : dias === 1 ? 'entrenó ayer' : `última sesión hace ${dias} d`;
+    const colUlt = dias != null && dias >= 14 ? '#f59e0b' : 'var(--muted)';
+    return `
+    <div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);cursor:pointer;" data-client="${c.codigo}">
+      <div style="width:38px;height:38px;border-radius:50%;background:#0d2040;display:flex;align-items:center;justify-content:center;font-family:'Bebas Neue';font-size:16px;color:var(--blue);flex-shrink:0;">${c.nombre.charAt(0)}</div>
+      <div style="flex:1;min-width:0;">
+        <div style="font-weight:600;font-size:14px;">${c.nombre}</div>
+        <div style="font-size:11px;color:${colUlt};">${ultima}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">
+        <span style="font-size:12px;font-weight:700;color:${f.color};">${f.etiqueta}</span>
+        ${barra}
+        ${total ? `<span style="font-size:11px;color:var(--muted);"><b style="color:#22c55e;">↑${cuenta.sube}</b> &nbsp;<b style="color:#94a3b8;">=${cuenta.igual}</b> &nbsp;<b style="color:#ef4444;">↓${cuenta.baja}</b></span>` : ''}
+      </div>
+    </div>`;
+  };
+  return `
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">Cómo van mis clientes</div>
+      <button class="btn btn-primary btn-sm" data-nav="clients">Ver todos</button>
+    </div>
+    ${state.clients.length === 0
+      ? '<div class="empty">Cargando clientes...</div>'
+      : filas.length === 0 ? '<div class="empty">Sin clientes activos</div>' : filas.map(fila).join('')}
+    <div style="font-size:11px;color:#666;margin-top:10px;">Ejercicios que suben / igual / bajan en la última sesión (1RM estimado, últimos 60 días, sin contar descargas).</div>
+  </div>`;
+}
+
+// ── Dashboard: check-ins ya enviados que aún no has revisado (checkin_log.resultado = 'enviado' y revisado vacío) ──
+function checkinsPorRevisar() {
+  const limite = Date.now() - 14 * 86400000;
+  return (state.dashCheckinLog || []).filter(l => l.resultado === 'enviado' && !l.revisado
+    && new Date(l.cerrado_en || l.abierto_en || 0).getTime() >= limite);
+}
+
+function renderCheckinsPorRevisarCard() {
+  const pend = checkinsPorRevisar();
+  if (pend.length === 0) return '';
+  return `
+    <div class="card" id="dashCheckinsRevisar" style="margin-bottom:16px;border-color:#1e4a7a;">
+      <div class="card-header" style="margin-bottom:12px;">
+        <div class="card-title">📥 Check-ins por revisar
+          <span style="background:var(--blue);color:#fff;font-size:11px;padding:2px 7px;border-radius:10px;font-family:'DM Sans';font-weight:700;margin-left:6px;">${pend.length}</span>
+        </div>
+      </div>
+      ${pend.map(l => {
+        const cliente = state.clients.find(c => String(c.id) === String(l.cliente_id));
+        const nombre = cliente?.nombre || 'Cliente desconocido';
+        return `
+          <div class="alert-row">
+            <div style="width:10px;height:10px;border-radius:50%;background:var(--blue);box-shadow:0 0 6px var(--blue);flex-shrink:0;"></div>
+            <div class="alert-info">
+              <div class="alert-name">${nombre} <span style="color:var(--muted);font-size:11px;">· check-in ${l.tipo === 'simple' ? 'simple' : 'plus'}</span></div>
+              <div class="alert-detail">Lo mandó ${ckFechaHora(l.cerrado_en || l.abierto_en)}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              ${cliente ? `<button class="btn btn-sm" data-client="${cliente.codigo}">Ficha</button>` : ''}
+              <button class="btn btn-primary btn-sm" onclick="event.stopPropagation(); marcarCheckinLogRevisado('${l.id}')">Visto</button>
+            </div>
+          </div>`;
+      }).join('')}
+    </div>`;
+}
+
 function renderDashboard() {
   const clientesReales = state.clients.filter(c => !c.es_demo);
   const activos = clientesReales.filter(
@@ -4499,9 +4621,7 @@ function renderDashboard() {
       </div>
       <div class="qa">
         <button class="btn btn-primary" onclick="state.creandoDemo=false;state.modal='addClient';render()">+ Nuevo cliente</button>
-        <button class="btn qa-sec" data-nav="nutricion">Nutrición</button>
-        <button class="btn qa-sec" data-nav="rutinaspdf">Plantillas</button>
-        <button class="btn qa-sec" data-nav="finanzas">Finanzas</button>
+        ${checkinsPorRevisar().length ? `<button class="btn qa-sec" onclick="document.getElementById('dashCheckinsRevisar')?.scrollIntoView({behavior:'smooth',block:'start'})">📥 Revisar check-ins (${checkinsPorRevisar().length})</button>` : ''}
       </div>
     </div>
     <div class="stats-row kpi4">
@@ -4529,20 +4649,13 @@ function renderDashboard() {
 
     ${renderAvisosEntrenamientoCard()}
     ${renderCumpleAniversarioCard()}
+    ${renderCheckinsPorRevisarCard()}
     ${renderCheckinsSinEnviarCard()}
     ${renderAvisosPendientesCard()}
     ${renderPagosPendientesCard()}
   <div class="dashboard-grid">
 
-  <div class="card">
-    <div class="card-header">
-      <div class="card-title">Clientes recientes</div>
-      <button class="btn btn-primary btn-sm" data-nav="clients">Ver todos</button>
-    </div>
-    ${state.clients.length === 0
-      ? '<div class="empty">Cargando clientes...</div>'
-      : clientesReales.slice(0, 5).map(c => renderClientRow(c)).join('')}
-  </div>
+  ${renderComoVanClientesCard()}
   <div>
     ${renderRenovacionesCard()}
   </div>
