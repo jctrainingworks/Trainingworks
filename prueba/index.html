@@ -6920,6 +6920,46 @@ function calcularEstadoPesoCintura(datos) {
   }
   return { conPeso, conCintura, semanas, semanasReales, pesoPctSem, pesoKgSem, pesoEstado, ultCint, refCint, cinturaDelta, cinturaDias, cinturaEstado };
 }
+// Fuerza del cliente (misma detección que la pestaña Entrenos). La usan la Lectura rápida y el veredicto de
+// «Ver evolución», para que los dos digan lo mismo.
+function calcularFuerzaCliente(c) {
+  let fuerzaEstado = null, fuerzaTxt = 'Sin datos', nBaja = 0, nEstancados = 0;
+  try {
+    const hist = etapaFiltrarSesiones(c, c.registros || c.historial || []);
+    if (hist.length > 0) {
+      const sesionAnteriorMap = new Map();
+      const porEj = {};
+      [...hist].sort((x, y) => (x.fecha ? new Date(x.fecha) : new Date(0)) - (y.fecha ? new Date(y.fecha) : new Date(0))).forEach(x => {
+        if (!x.ejercicio) return;
+        const k = claveEjercicioRutina(x);
+        (porEj[k] = porEj[k] || []).push(x);
+      });
+      Object.values(porEj).forEach(l => { for (let i = 1; i < l.length; i++) sesionAnteriorMap.set(l[i], l[i - 1]); });
+      const rutinaMesoMap = new Map((c.rutinas || []).filter(r => r.mesociclo_id != null).map(r => [String(r.id), String(r.mesociclo_id)]));
+      const cardioIds = new Set((c.rutinas || []).filter(r => r.es_cardio).map(r => String(r.id)));
+      const { ejerciciosEstancados, ejerciciosEnBajada } = detectarEstancamiento(hist, sesionAnteriorMap, rutinaMesoMap, mesocicloMapsDeCliente(c).rutinaNombreMap, cardioIds);
+      nBaja = ejerciciosEnBajada.length; nEstancados = ejerciciosEstancados.length;
+      if (ejerciciosEnBajada.length) { fuerzaEstado = 'baja'; fuerzaTxt = `En bajada (${ejerciciosEnBajada.length})`; }
+      else if (ejerciciosEstancados.length) { fuerzaEstado = 'estancada'; fuerzaTxt = `Estancada (${ejerciciosEstancados.length})`; }
+      else { fuerzaEstado = 'ok'; fuerzaTxt = 'Se mantiene o sube'; }
+    }
+  } catch (e) { /* sin lectura de fuerza */ }
+  return { fuerzaEstado, fuerzaTxt, nBaja, nEstancados };
+}
+
+function insightsFuerzaCliente(c) {
+  const f = calcularFuerzaCliente(c);
+  if (f.fuerzaEstado === 'baja') return [{ tag: 'Estado actual', categoria: 'rendimiento', tema: 'fuerza', icon: '💪', color: '#f97316',
+    txt: `La fuerza baja en ${f.nBaja} ejercicio${f.nBaja === 1 ? '' : 's'} (mismos criterios que la pestaña Entrenos).`,
+    rec: 'Si a la vez baja el peso, puede estar perdiendo músculo: sube algo la ingesta y revisa la proteína. Si no, revisa fatiga y recuperación.' }];
+  if (f.fuerzaEstado === 'estancada') return [{ tag: 'Estado actual', categoria: 'rendimiento', tema: 'fuerza', icon: '💪', color: '#eab308',
+    txt: `La fuerza está estancada en ${f.nEstancados} ejercicio${f.nEstancados === 1 ? '' : 's'}.`,
+    rec: 'Revisa progresión de cargas, recuperación y adherencia antes de tocar el plan.' }];
+  if (f.fuerzaEstado === 'ok') return [{ tag: 'Estado actual', categoria: 'rendimiento', tema: 'fuerza', icon: '💪', color: '#22c55e',
+    txt: 'La fuerza se mantiene o sube.', rec: '' }];
+  return [];
+}
+
 function renderLecturaRapidaCuerpo(c, datos) {
   // Esta tarjeta es la VISTA RÁPIDA y siempre visible. NO sustituye al veredicto/insights/gráficas de
   // "Ver evolución" (que traen las recomendaciones, el estado de salud y los índices del check-in plus):
@@ -6960,26 +7000,8 @@ function renderLecturaRapidaCuerpo(c, datos) {
   }
 
   // 4) Fuerza (misma detección que la pestaña Entrenos)
-  let fuerzaEstado = null, fuerzaTxt = 'Sin datos';
-  try {
-    const hist = etapaFiltrarSesiones(c, c.registros || c.historial || []);
-    if (hist.length > 0) {
-      const sesionAnteriorMap = new Map();
-      const porEj = {};
-      [...hist].sort((x, y) => (x.fecha ? new Date(x.fecha) : new Date(0)) - (y.fecha ? new Date(y.fecha) : new Date(0))).forEach(x => {
-        if (!x.ejercicio) return;
-        const k = claveEjercicioRutina(x);
-        (porEj[k] = porEj[k] || []).push(x);
-      });
-      Object.values(porEj).forEach(l => { for (let i = 1; i < l.length; i++) sesionAnteriorMap.set(l[i], l[i - 1]); });
-      const rutinaMesoMap = new Map((c.rutinas || []).filter(r => r.mesociclo_id != null).map(r => [String(r.id), String(r.mesociclo_id)]));
-      const cardioIds = new Set((c.rutinas || []).filter(r => r.es_cardio).map(r => String(r.id)));
-      const { ejerciciosEstancados, ejerciciosEnBajada } = detectarEstancamiento(hist, sesionAnteriorMap, rutinaMesoMap, mesocicloMapsDeCliente(c).rutinaNombreMap, cardioIds);
-      if (ejerciciosEnBajada.length) { fuerzaEstado = 'baja'; fuerzaTxt = `En bajada (${ejerciciosEnBajada.length})`; }
-      else if (ejerciciosEstancados.length) { fuerzaEstado = 'estancada'; fuerzaTxt = `Estancada (${ejerciciosEstancados.length})`; }
-      else { fuerzaEstado = 'ok'; fuerzaTxt = 'Se mantiene o sube'; }
-    }
-  } catch (e) { /* sin lectura de fuerza */ }
+  const _fz = calcularFuerzaCliente(c);
+  let fuerzaEstado = _fz.fuerzaEstado, fuerzaTxt = _fz.fuerzaTxt;
   const fuerzaMal = fuerzaEstado === 'baja';
 
   // 5) Veredicto
@@ -7161,7 +7183,7 @@ function renderSeguimientoCorporal(c) {
         </div>
       </div>
       ${listaAbierta ? `<div style="padding:0 18px 14px;">${renderListaRegistrosSeguimiento(datos, c.id)}</div>` : ''}
-      ${abierto ? `<div style="padding:0 18px 18px;">${renderVeredicto(datosCalc, c.objetivoCalorico, c.nivel_atleta)}${renderGraficasSeguimiento(datos, c.objetivoCalorico, c.nivel_atleta)}</div>` : ''}
+      ${abierto ? `<div style="padding:0 18px 18px;">${renderVeredicto(datosCalc, c.objetivoCalorico, c.nivel_atleta, insightsFuerzaCliente(c))}${renderGraficasSeguimiento(datos, c.objetivoCalorico, c.nivel_atleta)}</div>` : ''}
     </div>`;
 }
 
@@ -7521,8 +7543,8 @@ function dedupeInsightsPorTema(insights) {
 const VEREDICTO_CAT_ORDEN = ['perimetros', 'composicion', 'objetivo', 'salud', 'checkin', 'rendimiento'];
 const VEREDICTO_CAT_LBL = { perimetros: '📏 Perímetros', composicion: '🔥 Composición', objetivo: '🎯 Objetivo', salud: '❤️ Salud', checkin: '✅ Check-in', rendimiento: '🏋️ Rendimiento' };
 
-function calcularVeredicto(datos, objetivo, nivelAtleta) {
-  const insights = dedupeInsightsPorTema([...generarInsightsSeguimiento(datos, objetivo, nivelAtleta), ...generarInsightsCheckin(datos)]);
+function calcularVeredicto(datos, objetivo, nivelAtleta, extra) {
+  const insights = dedupeInsightsPorTema([...generarInsightsSeguimiento(datos, objetivo, nivelAtleta), ...generarInsightsCheckin(datos), ...(extra || [])]);
   if (insights.length === 0) return null;
 
   // UNA línea por categoría (la más grave de esa categoría si hay varias) — así el veredicto es el
@@ -7574,8 +7596,8 @@ function veredictoIrANutricion() {
 }
 function veredictoIrAEntrenos() { state.activeTab = 'historial'; state.historialVista = 'entrenos'; render(); }
 
-function renderVeredicto(datos, objetivo, nivelAtleta) {
-  const v = calcularVeredicto(datos, objetivo, nivelAtleta);
+function renderVeredicto(datos, objetivo, nivelAtleta, extra) {
+  const v = calcularVeredicto(datos, objetivo, nivelAtleta, extra);
   if (!v) return '';
   return `
     <div style="background:#212A39;border:1px solid ${v.color}44;border-left:4px solid ${v.color};border-radius:12px;padding:16px 18px;margin-bottom:16px;">
@@ -7624,7 +7646,7 @@ function renderGraficasSeguimiento(datos, objetivo, nivelAtleta) {
   // generarInsightsSeguimiento; checkin de su propia función) para pintar un resumen corto dentro
   // de cada sección, no un bloque global mezclado.
   const insightsPorCategoria = {};
-  [...generarInsightsSeguimiento(datosCalc, objetivo, nivelAtleta), ...generarInsightsCheckin(datosCalc)].forEach(i => {
+  dedupeInsightsPorTema([...generarInsightsSeguimiento(datosCalc, objetivo, nivelAtleta), ...generarInsightsCheckin(datosCalc)]).forEach(i => {
     if (!i.categoria) return;
     (insightsPorCategoria[i.categoria] = insightsPorCategoria[i.categoria] || []).push(i);
   });
