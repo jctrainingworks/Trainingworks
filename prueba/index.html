@@ -6527,7 +6527,7 @@ function metaResumenTendenciaHtml(metaLista) {
                 <div style="font-weight:700;color:#3b82f6;font-size:14px;">${s.ejercicio}</div>
                 <div style="display:flex;align-items:center;gap:8px;">
                   ${s.id != null ? `<span onclick="event.stopPropagation();toggleSesionDescarga('${s.id}', ${!!s.en_descarga})" style="cursor:pointer;font-size:10px;font-weight:700;padding:3px 8px;border-radius:6px;border:1px solid ${s.en_descarga ? '#ffb400' : '#333'};color:${s.en_descarga ? '#ffb400' : '#888'};white-space:nowrap;">${s.en_descarga ? '🔻 Descarga' : 'Marcar descarga'}</span>` : ''}
-                  ${s.id != null ? `<span onclick="event.stopPropagation();abrirCambiarEjercicioSesion('${s.id}', '${(s.ejercicio || '').replace(/'/g, "\\'")}')" title="Cambiar ejercicio de esta sesión" style="cursor:pointer;color:#3b82f6;font-size:13px;">✏️</span>` : ''}
+                  ${s.id != null ? `<span onclick="event.stopPropagation();abrirCambiarEjercicioSesion('${s.id}', '${(s.ejercicio || '').replace(/'/g, "\\'")}')" title="Editar ejercicio, pesos y repeticiones de esta sesión" style="cursor:pointer;color:#3b82f6;font-size:13px;">✏️</span>` : ''}
                   ${s.id != null ? `<span onclick="event.stopPropagation();borrarSesion('${s.id}')" title="Borrar esta sesión" style="cursor:pointer;color:#ff4444;font-size:13px;">🗑️</span>` : ''}
                 </div>
               </div>
@@ -21888,11 +21888,28 @@ function renderModal() {
 
 function renderModalCambiarEjercicioSesion() {
   const d = state.modalData || {};
+  const filas = d.filas || [];
+  const inpSt = 'width:90px;text-align:center;';
+  const filasHtml = filas.map((f, i) => f.tipo === 'kg'
+    ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+        <span style="color:#888;font-size:12px;min-width:52px;">Serie ${i + 1}</span>
+        <input class="form-input" id="f_serPeso_${i}" type="number" step="any" min="0" inputmode="decimal" style="${inpSt}" value="${esc(String(f.peso))}" />
+        <span style="color:#888;font-size:12px;">kg ×</span>
+        <input class="form-input" id="f_serReps_${i}" type="number" step="any" min="0" inputmode="decimal" style="${inpSt}" value="${esc(String(f.reps))}" />
+        <span style="color:#888;font-size:12px;">reps</span>
+        ${f.suf ? `<span title="Se conserva tal cual" style="color:#a78bfa;font-size:11px;">${esc(f.suf.trim())}</span>` : ''}
+        <span onclick="sesionEditDelFila(${i})" title="Quitar esta serie" style="cursor:pointer;color:#ff4444;font-size:13px;margin-left:auto;">🗑️</span>
+      </div>`
+    : `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+        <span style="color:#888;font-size:12px;min-width:52px;">Serie ${i + 1}</span>
+        <input class="form-input" id="f_serTxt_${i}" type="text" style="flex:1;" value="${esc(f.raw)}" />
+        <span onclick="sesionEditDelFila(${i})" title="Quitar esta serie" style="cursor:pointer;color:#ff4444;font-size:13px;">🗑️</span>
+      </div>`).join('');
   return `
 <div class="modal-overlay" id="modalOverlay">
 <div class="modal">
-<div class="modal-title">Cambiar ejercicio</div>
-<div class="modal-sub">Se sustituye el nombre del ejercicio de esta sesión ya registrada — el peso, reps y series que ya metió el cliente NO se tocan.</div>
+<div class="modal-title">Editar sesión</div>
+<div class="modal-sub">Corrige el ejercicio, los pesos o las repeticiones si el cliente los apuntó mal. Se guarda en el historial de esta sesión.</div>
 
 <div class="form-group" style="position:relative;">
 <label class="form-label">Ejercicio *</label>
@@ -21908,6 +21925,12 @@ function renderModalCambiarEjercicioSesion() {
 </div>
 </div>
 
+<div class="form-group">
+<label class="form-label">Series</label>
+${filasHtml || '<div style="color:#888;font-size:12px;margin-bottom:8px;">Sin series. Añade una.</div>'}
+<button class="btn btn-ghost btn-sm" type="button" onclick="sesionEditAddFila()">+ Añadir serie</button>
+</div>
+
 <div id="modalAlert"></div>
 <div class="modal-footer">
 <button class="btn btn-ghost" id="modalCancel">Cancelar</button>
@@ -21917,9 +21940,75 @@ function renderModalCambiarEjercicioSesion() {
 </div>`;
 }
 
+// Convierte el texto de series_detalle ("SERIE 1: 60kg x 6") en filas editables. Las líneas de fuerza
+// "XXkg x YY" se editan en dos campos (peso/reps) conservando el prefijo "SERIE n:" y cualquier sufijo
+// (técnica ⚡RP+2, etc.); cualquier otro formato (cardio, isométricos, reps x kg) queda como texto libre.
+function sesionEditParseFilas(texto) {
+  return String(texto || '').split('\n').map(l => l.trim()).filter(Boolean).map(linea => {
+    const m = linea.match(/^(.*?)(\d+(?:[.,]\d+)?)\s*kg\s*[xX]\s*(\d+(?:[.,]\d+)?)(.*)$/);
+    if (m && !/seg|km\/?h/i.test(linea)) {
+      return { tipo: 'kg', pre: m[1], peso: m[2].replace(',', '.'), reps: m[3].replace(',', '.'), suf: m[4], raw: linea };
+    }
+    return { tipo: 'txt', raw: linea };
+  });
+}
+
+// Vuelca lo escrito en el modal al estado (antes de añadir/quitar filas, que re-renderiza).
+function sesionEditSync() {
+  const d = state.modalData;
+  if (!d || !d.filas) return;
+  const n = document.getElementById('f_exNombre');
+  if (n) d.nombreTemp = n.value;
+  d.filas.forEach((f, i) => {
+    if (f.tipo === 'kg') {
+      const a = document.getElementById('f_serPeso_' + i), b = document.getElementById('f_serReps_' + i);
+      if (a) f.peso = a.value;
+      if (b) f.reps = b.value;
+    } else {
+      const t = document.getElementById('f_serTxt_' + i);
+      if (t) f.raw = t.value;
+    }
+  });
+}
+function sesionEditAddFila() {
+  sesionEditSync();
+  const d = state.modalData;
+  d.filas.push({ tipo: 'kg', pre: `SERIE ${d.filas.length + 1}: `, peso: '', reps: '', suf: '' });
+  render();
+}
+function sesionEditDelFila(i) {
+  sesionEditSync();
+  state.modalData.filas.splice(i, 1);
+  render();
+}
+// Reconstruye el texto a guardar. Devuelve { texto } o { error }.
+function sesionEditBuildTexto() {
+  sesionEditSync();
+  const lineas = [];
+  const filas = state.modalData.filas || [];
+  for (let i = 0; i < filas.length; i++) {
+    const f = filas[i];
+    if (f.tipo === 'kg') {
+      const peso = parseFloat(String(f.peso).replace(',', '.'));
+      const reps = parseFloat(String(f.reps).replace(',', '.'));
+      if (!isFinite(peso) || !isFinite(reps) || peso < 0 || reps < 0) return { error: `Revisa la serie ${i + 1}: peso y repeticiones deben ser números.` };
+      const pre = /^\s*SERIE\s*\d+\s*:\s*$/i.test(f.pre || '') ? `SERIE ${i + 1}: ` : (f.pre || '');
+      lineas.push(`${pre}${peso}kg x ${reps}${f.suf || ''}`);
+    } else {
+      const t = String(f.raw || '').trim();
+      if (!t) return { error: `La serie ${i + 1} está vacía. Escríbela o quítala con 🗑️.` };
+      lineas.push(t.replace(/^SERIE\s*\d+\s*:/i, `SERIE ${i + 1}:`));
+    }
+  }
+  if (!lineas.length) return { error: 'Debe quedar al menos una serie. Para eliminar la sesión entera usa 🗑️ en el historial.' };
+  return { texto: lineas.join('\n') };
+}
+
 function abrirCambiarEjercicioSesion(sesionId, ejercicioActual) {
+  const ses = (state.clientDetail?.historial || []).find(x => String(x.id) === String(sesionId));
+  const seriesOrig = ses ? (ses.series || '') : '';
   state.modal = 'cambiarEjercicioSesion';
-  state.modalData = { sesionId, ejercicioActual, nombreTemp: ejercicioActual };
+  state.modalData = { sesionId, ejercicioActual, nombreTemp: ejercicioActual, seriesOrig, filas: sesionEditParseFilas(seriesOrig) };
   render();
 }
 
@@ -24788,18 +24877,26 @@ async function handleModalConfirm() {
   if (state.modal === 'cambiarEjercicioSesion') {
     const nombre = document.getElementById('f_exNombre')?.value?.trim();
     if (!nombre) { document.getElementById('modalAlert').innerHTML = '<div class="alert alert-error">El nombre es obligatorio</div>'; return; }
-    const { sesionId, ejercicioActual } = state.modalData;
-    if (nombre === ejercicioActual) { state.modal = null; render(); return; }
+    const { sesionId, ejercicioActual, seriesOrig } = state.modalData;
+    const r = sesionEditBuildTexto();
+    if (r.error) { document.getElementById('modalAlert').innerHTML = `<div class="alert alert-error">${r.error}</div>`; return; }
+    const cambiaNombre = nombre !== ejercicioActual;
+    const textoOrigNorm = String(seriesOrig || '').split('\n').map(l => l.trim()).filter(Boolean).join('\n');
+    const cambiaSeries = r.texto !== textoOrigNorm;
+    if (!cambiaNombre && !cambiaSeries) { state.modal = null; render(); return; }
     const btn = document.getElementById('modalConfirm');
     btn.textContent = 'Guardando...'; btn.disabled = true;
     try {
-      await supabase('sesiones', { method: 'PATCH', filter: `id=eq.${sesionId}`, body: { ejercicio: nombre } });
+      const body = {};
+      if (cambiaNombre) body.ejercicio = nombre;
+      if (cambiaSeries) body.series_detalle = r.texto;
+      await supabase('sesiones', { method: 'PATCH', filter: `id=eq.${sesionId}`, body });
       const s = (state.clientDetail?.historial || []).find(x => String(x.id) === String(sesionId));
-      if (s) s.ejercicio = nombre;
+      if (s) { if (cambiaNombre) s.ejercicio = nombre; if (cambiaSeries) s.series = r.texto; }
       const sDash = (state.dashSesiones || []).find(x => String(x.id) === String(sesionId));
-      if (sDash) sDash.ejercicio = nombre;
+      if (sDash) { if (cambiaNombre) sDash.ejercicio = nombre; if (cambiaSeries) sDash.series_detalle = r.texto; }
       state.modal = null;
-      state.alert = { type: 'success', msg: `✅ Ejercicio cambiado a "${nombre}"` };
+      state.alert = { type: 'success', msg: cambiaSeries ? '✅ Sesión actualizada' : `✅ Ejercicio cambiado a "${nombre}"` };
       render();
     } catch (e) {
       document.getElementById('modalAlert').innerHTML = `<div class="alert alert-error">Error: ${e.message}</div>`;
