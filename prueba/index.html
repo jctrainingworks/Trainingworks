@@ -6930,7 +6930,7 @@ function renderLecturaRapidaCuerpo(c, datos) {
   const { conPeso, conCintura, semanas, semanasReales, pesoPctSem, pesoKgSem, pesoEstado, ultCint, refCint, cinturaDelta, cinturaDias, cinturaEstado } = calcularEstadoPesoCintura(datos);
   const conComp = datos.filter(d => d.composicion && d.composicion.comp && d.composicion.bf && Number.isFinite(d.composicion.bf.media));
   const caja = (inner) => `<div style="background:#161C27;border:1px solid #34405A;border-radius:12px;padding:14px 16px;margin-bottom:16px;">${inner}</div>`;
-  const titulo = '<div style="color:#8fa3b8;font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:8px;">🧭 Lectura rápida: peso + cintura + fuerza</div>';
+  const titulo = '<div style="color:#8fa3b8;font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:8px;">🧭 Lectura rápida: peso + cintura + fuerza <span style="font-weight:400;text-transform:none;color:#667;">· tendencia reciente</span></div>';
   if (conPeso.length < 2 && conCintura.length < 2) {
     const nAtip = (datos || []).filter(d => d.atipico).length;
     const msg = nAtip > 0
@@ -7093,6 +7093,21 @@ function renderLecturaRapidaCuerpo(c, datos) {
       ${mini('🔥 % graso', `${rnd(compUlt.composicion.bf.media, 1)}%`, `<span style="color:${colDelta(dGrasaPct, true)};">${fmt(dGrasaPct)} pts</span> en ${compDias} días · medido el ${new Date(compUlt.fecha).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })}`)}
       ${mini('💪 Masa magra', `${rnd(Number(compUlt.composicion.comp.masaMagra), 1)} kg`, `<span style="color:${colDelta(dMagra, false)};">${fmt(dMagra)} kg</span> · grasa <span style="color:${colDelta(dGrasaKg, true)};">${fmt(dGrasaKg)} kg</span>`)}` : '';
 
+  // Balance total desde el primer registro válido. Solo se muestra cuando hay datos más antiguos que la ventana
+  // de ~4 semanas de la lectura (p. ej. en «Todo el historial»), para que no repita lo de las tarjetas de arriba.
+  let balanceTotalHtml = '';
+  try {
+    const pI = conPeso[0], pF = conPeso[conPeso.length - 1];
+    if (conPeso.length >= 3 && pI && pF) {
+      const dias = Math.round(diasEntre(pI.fecha, pF.fecha));
+      if (dias > 35) {
+        const dP = Number(pF.peso) - Number(pI.peso);
+        const cI = conCintura[0], cF = conCintura[conCintura.length - 1];
+        const dC = (cI && cF && conCintura.length >= 2 && diasEntre(cI.fecha, cF.fecha) > 35) ? Number(cF.abdomen) - Number(cI.abdomen) : null;
+        balanceTotalHtml = `<div style="font-size:13px;color:#cbd5e1;margin-bottom:8px;">📆 Balance total desde el primer registro (${_etFechaTxt(String(pI.fecha).slice(0, 10))}, ${Math.round(dias / 7)} sem): <b>${fmt(dP)} kg</b>${dC != null ? ` · cintura <b>${fmt(dC)} cm</b>` : ''}</div>`;
+      }
+    }
+  } catch (e) { balanceTotalHtml = ''; }
   return caja(`
     ${titulo}
     <div style="border-left:4px solid ${lectura.col};padding-left:12px;margin-bottom:12px;">
@@ -7106,6 +7121,7 @@ function renderLecturaRapidaCuerpo(c, datos) {
       ${minisComp}
       ${mini('💪 Fuerza (Entrenos)', `<span style="color:${colFuerza};">${fuerzaTxt}</span>`, fuerzaEstado ? 'mismos criterios que la pestaña Entrenos' : 'aún sin sesiones registradas')}
     </div>
+    ${balanceTotalHtml}
     ${ritmoTxt ? `<div style="font-size:13px;color:#ddd;margin-bottom:6px;">${ritmoTxt}</div>` : ''}
     ${cintAbsTxt ? `<div style="font-size:12px;color:#f59e0b;margin-bottom:6px;">${cintAbsTxt}</div>` : ''}
     ${avisos.map(x => `<div style="font-size:12px;color:#8a8a8a;margin-top:4px;">ℹ️ ${x}</div>`).join('')}
