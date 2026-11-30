@@ -131,7 +131,7 @@ const alertas = w => [...w.document.querySelectorAll('.alert, .toast, [data-aler
   t('desactivar el check-in: sin push nuevo', () => assert.equal(pushes().length, 3));
   $('[data-toggle="checkin_simple"]').click();
   await hasta(() => pushes().length === 4);
-  t('check-in simple sin modo definido: mensaje "Es cortito"', () => assert.ok(pushes()[3].mensaje.endsWith('Es cortito: peso, cintura y unas preguntas.')));
+  t('check-in simple sin modo definido: mensaje genérico', () => assert.ok(pushes()[3].mensaje.endsWith('Puedes rellenarlo cuando quieras.')));
 }
 { // error de un interruptor
   const { $, txt } = await abrir(base, { fallos: { 'clientes:PATCH': 'RLS' } });

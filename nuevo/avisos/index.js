@@ -49,7 +49,7 @@ export default {
       },
       checkin_simple: {
         campo: 'checkin_simple_activo', auto: true,
-        push: () => [cliente.seguimiento_modo === 'perimetros' ? 'Ya tienes disponible tu check-in semanal ✅ Puedes rellenarlo cuando quieras.' : 'Ya tienes disponible tu check-in semanal ✅ Es cortito: peso, cintura y unas preguntas.', 'Check-in activado', 'CHECK-IN'],
+        push: () => ['Ya tienes disponible tu check-in semanal ✅ Puedes rellenarlo cuando quieras.', 'Check-in activado', 'CHECK-IN'],
         error: e => `No se pudo cambiar el check-in simple.\n\n${e.message}\n\n¿Has creado la columna checkin_simple_activo en Supabase?`
       },
       nutricion: { campo: 'nutricion_activa', error: e => `No se pudo cambiar la nutrición.\n\n${e.message}` },
