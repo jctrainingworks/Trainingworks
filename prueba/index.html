@@ -847,7 +847,7 @@
 .obj-adj label { font-size:13px; color:var(--muted); }
 .obj-adj input { width:100px; padding:6px 10px; }
 .obj-adj span { font-size:13px; color:var(--muted); }
-.obj-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; }
+.obj-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
 .obj-grid .nutri-macro-box { display:flex; flex-direction:column; justify-content:space-between; min-height:108px; }
 .obj-grid .nutri-macro-box.obj-key { border-color:var(--blue,#4DA3FF); }
 .obj-grid input[type=number] { -moz-appearance:textfield; appearance:textfield; }
@@ -18104,6 +18104,84 @@ function mcAsegurarVista(c) {
   est.vistaInicialMc = true;
   if (dseEsSinEntreno(ds, fechaLocalISO()).sin && (mcSnapsInit(est).d || Object.keys(mc.principal).length)) mcCambiarVista(c.id, 'd', true);
 }
+function dseCardHtml(c) {
+  const est = nv2Estado(c.id);
+  const dse = dseNormalizar(est.diaSinEntreno);
+  const cab = `<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;"><input type="checkbox" ${dse.activo ? 'checked' : ''} onchange="nv2SetDiaSinEntreno('${c.id}','activo',this.checked)"> <strong>📅 Día sin entreno</strong> <span style="color:#8a9bb5;">· opcional: marca los días que no entrena y usa otro menú (con ✕ quitas comidas)</span></label>`;
+  if (!dse.activo) return `<div style="margin-top:12px;padding:10px 12px;border-radius:8px;background:#1a1f2e;">${cab}</div>`;
+  const diasFijos = dse.diasSemana.filter(Boolean).length;
+  const hoy = fechaLocalISO();
+  const hoyEs = dseEsSinEntreno(dse, hoy);
+  const chip = (activo, col) => `border:1px solid ${activo ? col : '#34405A'};background:${activo ? col + '33' : 'transparent'};color:${activo ? '#e6edf7' : '#8a9bb5'};`;
+  const chipsDias = dse.diasSemana.map((on, k) => `<button type="button" title="${DSE_DIAS_LARGO[k]}: ${on ? 'sin entreno' : 'entrena'}" onclick="nv2ToggleDiaSemanaSinEntreno('${c.id}',${k})" style="${chip(on, '#38bdf8')}width:38px;height:38px;border-radius:50%;font-size:13px;font-weight:700;cursor:pointer;padding:0;">${DSE_DIAS[k]}</button>`).join('');
+  // Tira de la semana (lunes a domingo) con las kcal de cada día; las flechas cambian de semana
+  const off = Number(est.dseSemanaOffset) || 0;
+  const lunes = dseSumarDias(hoy, -dseIdxSemana(hoy) + off * 7);
+  const dias = Array.from({ length: 7 }, (_, k) => {
+    const iso = dseSumarDias(lunes, k), e = dseEsSinEntreno(dse, iso);
+    return { iso, k, e };
+  });
+  const nSin = dias.filter(x => x.e.sin).length;
+  const colDia = x => x.e.motivo === 'periodo' ? '#f59e0b' : (x.e.motivo === 'dia' ? '#a78bfa' : (x.e.sin ? '#38bdf8' : '#3b82f6'));
+  const etqDia = x => x.e.motivo === 'periodo' ? 'periodo' : (x.e.motivo === 'dia' ? (x.e.sin ? 'día suelto' : 'entreno (suelto)') : (x.e.sin ? 'sin entreno' : 'entreno'));
+  const tira = dias.map(x => {
+    const h = x.e.sin ? 40 : 60;
+    const esHoy = x.iso === hoy;
+    return `<div onclick="nv2ToggleDiaSueltoSinEntreno('${c.id}','${x.iso}')" title="Toca para cambiar solo este día (${x.e.sin ? 'pasar a entreno' : 'pasar a sin entreno'})" style="flex:1;min-width:0;text-align:center;padding:4px 2px;border-radius:8px;cursor:pointer;${esHoy ? 'background:#232b3d;outline:1px solid #e8ff00;' : ''}">
+      <div style="font-size:10px;color:#8a9bb5;">${DSE_DIAS[x.k]} ${dseFechaCorta(x.iso)}</div>
+      <div style="height:64px;display:flex;align-items:flex-end;justify-content:center;"><div style="width:70%;max-width:34px;height:${h}px;border-radius:4px 4px 0 0;background:${colDia(x)};opacity:${x.e.sin ? 1 : .55};"></div></div>
+      <div style="font-size:9px;color:${x.e.motivo === 'periodo' ? '#fbbf24' : (x.e.motivo === 'dia' ? '#c4b5fd' : '#6b7280')};">${etqDia(x)}</div>
+    </div>`;
+  }).join('');
+  const btnNav = 'background:transparent;border:1px solid #34405A;border-radius:6px;color:#9aa8bf;font-size:12px;padding:3px 9px;cursor:pointer;';
+  const estadoPer = p => p.hasta < hoy ? { t: 'terminado', c: '#6b7280' } : (p.desde <= hoy ? { t: 'activo ahora', c: '#fbbf24' } : { t: 'próximo', c: '#7dd3fc' });
+  const filasPer = dse.periodos.map(p => {
+    const st = estadoPer(p);
+    return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid #1f2937;font-size:12px;${p.hasta < hoy ? 'opacity:.6;' : ''}">
+      <span style="color:#cbd5e1;">${p.desde === p.hasta ? dseFechaCorta(p.desde) : dseFechaCorta(p.desde) + ' → ' + dseFechaCorta(p.hasta)}</span>
+      <span style="color:${st.c};font-weight:700;">${st.t}</span>
+      <span style="color:#8a9bb5;flex:1;min-width:80px;">${p.nota ? esc(p.nota) : ''}</span>
+      <button type="button" title="Quitar este periodo" onclick="nv2QuitarPeriodoSinEntreno('${c.id}','${esc(p.id)}')" style="${btnNav}">✕</button>
+    </div>`;
+  }).join('');
+  return `<div style="margin-top:12px;padding:10px 12px;border-radius:8px;background:#1a1f2e;border-left:3px solid #38bdf8;">
+    ${cab}
+    <div style="margin-top:8px;font-size:13px;color:${hoyEs.sin ? '#7dd3fc' : '#cbd5e1'};">Hoy (${DSE_DIAS_LARGO[dseIdxSemana(hoy)]} ${dseFechaCorta(hoy)}): <strong>${hoyEs.sin ? `día sin entreno${hoyEs.motivo === 'periodo' ? ' (periodo con fecha)' : ''}` : 'día de entreno'}</strong></div>
+    <div style="margin-top:14px;font-size:12px;font-weight:700;color:#8fa3b8;text-transform:uppercase;">1 · Días fijos de cada semana</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${chipsDias}</div>
+    <div style="font-size:11px;color:#6b7280;margin-top:6px;">Marca los días que NO entrena (azul = sin entreno). Se repiten todas las semanas${diasFijos ? `: ${diasFijos} ${diasFijos === 1 ? 'día' : 'días'} fijos` : ': ahora ninguno'}.</div>
+
+    <div style="margin-top:14px;font-size:12px;font-weight:700;color:#8fa3b8;text-transform:uppercase;">2 · Periodos con fecha <span style="font-weight:400;text-transform:none;">(cliente malo, vacaciones…; todos los días del periodo cuentan)</span></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;">
+      <label style="font-size:12px;color:#8a9bb5;">Del <input type="date" id="dse_desde" value="${hoy}" class="form-input" style="width:auto;padding:5px 8px;"></label>
+      <label style="font-size:12px;color:#8a9bb5;">al <input type="date" id="dse_hasta" value="${dseSumarDias(hoy, 2)}" class="form-input" style="width:auto;padding:5px 8px;"></label>
+      <input type="text" id="dse_nota" maxlength="80" placeholder="Motivo (opcional)" class="form-input" style="flex:1;min-width:120px;padding:5px 8px;">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="nv2AnadirPeriodoSinEntreno('${c.id}')">+ Añadir periodo</button>
+    </div>
+    ${filasPer ? `<div style="margin-top:6px;">${filasPer}</div>` : '<div style="font-size:11px;color:#6b7280;margin-top:6px;">Sin periodos. Cuando pasa la fecha de fin, el periodo se apaga solo y el objetivo vuelve al normal.</div>'}
+
+    <div style="margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div style="font-size:12px;font-weight:700;color:#8fa3b8;text-transform:uppercase;">3 · Semana ${dseFechaCorta(lunes)} → ${dseFechaCorta(dseSumarDias(lunes, 6))}</div>
+      <button type="button" style="${btnNav}" onclick="nv2MoverSemanaSinEntreno('${c.id}',-1)">←</button>
+      <button type="button" style="${btnNav}" onclick="nv2MoverSemanaSinEntreno('${c.id}',0)">Esta semana</button>
+      <button type="button" style="${btnNav}" onclick="nv2MoverSemanaSinEntreno('${c.id}',1)">→</button>
+    </div>
+    <div style="display:flex;gap:4px;margin-top:8px;">${tira}</div>
+    <div style="font-size:12px;color:#8a9bb5;margin-top:8px;line-height:1.5;">Esta semana: <strong style="color:#cbd5e1;">${nSin} ${nSin === 1 ? 'día' : 'días'} sin entreno</strong>. <span style="color:#fbbf24;">Naranja = periodo con fecha.</span> <span style="color:#c4b5fd;">Violeta = día suelto.</span> <strong style="color:#cbd5e1;">Toca un día de la tira para cambiarlo solo ese día</strong> (vuelve a tocarlo para dejarlo como estaba).</div>
+    <div style="font-size:11px;color:#6b7280;margin-top:8px;">Esto solo dice qué días usa el cliente el menú de «Día sin entreno». En la pestaña «Día sin entreno» de abajo quitas con ✕ las comidas que no hace ese día (ahí es donde baja la comida) y «Rehacer desde el menú de entreno» copia los mismos platos.</div>
+  </div>`;
+}
+// Comidas del día y calendario de días sin entreno (dic 2026: movidos de la pestaña Objetivo a Nutrición, decidido por Juan).
+function mcControlesHtml(c) {
+  const est = nv2Estado(c.id), dse = dseNormalizar(est.diaSinEntreno), n = Number(est.numComidas) || 4;
+  const resumen = `${n} comidas · ${dse.activo ? 'sin entreno: ' + (DSE_DIAS.filter((_, k) => dse.diasSemana[k]).join(' ') || 'ningún día fijo') : 'día sin entreno desactivado'}`;
+  const sel = `<label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;">🍽 <strong>Comidas del día</strong> <select class="form-input" style="width:auto;padding:4px 8px;" onchange="nv2ActualizarNumComidas('${c.id}',this.value)">${[3, 4, 5, 6, 7].map(k => `<option value="${k}" ${n === k ? 'selected' : ''}>${k}</option>`).join('')}</select> <span class="nu-hint">Es el esquema del día de entreno. Cambiarlo borra las comidas quitadas en el día sin entreno.</span></label>`;
+  return `<details class="nu-box" style="margin:8px 0;" ${nv2DetAttr(c.id, 'mc_ctrl', false)}>
+    <summary>📅 Comidas y días sin entreno <span class="nu-hint" style="font-weight:400;">(${esc(resumen)})</span></summary>
+    <div style="margin-top:8px;">${sel}</div>
+    ${dseCardHtml(c)}
+  </details>`;
+}
 function mcTabsHtml(c) {
   const est = nv2Estado(c.id), ds = dseNormalizar(est.diaSinEntreno);
   if (!ds.activo) return '';
@@ -18456,6 +18534,7 @@ function mcSeccionHtml(c, repartoHtml = '') {
 
   return `<details class="nu-box" style="margin-bottom:14px;" ${nv2DetAttr(c.id, 'mc_raiz', true)}>
     <summary>🍽 Menú cerrado <span class="nu-hint" style="font-weight:400;">(nuevo · lo que guardes aquí es lo que verá el cliente en la app)</span></summary>
+    ${mcControlesHtml(c)}
     ${mcTabsHtml(c)}
     ${mcAlergiasHtml(c)}
     ${repartoHtml}
@@ -19755,17 +19834,6 @@ function renderDetailObjetivo(c) {
               <div class="obj-kcal">${nv2objetivoEfectivo.kcal}</div>
               <div class="obj-sub obj-sub-muted">calculado</div>
             </div>
-            <div class="nutri-macro-box">
-              <label>Comidas</label>
-              <select onchange="nv2ActualizarNumComidas('${c.id}',this.value)">
-                <option value="3" ${nv2est.numComidas === 3 ? "selected" : ""}>3</option>
-                <option value="4" ${nv2est.numComidas === 4 ? "selected" : ""}>4</option>
-                <option value="5" ${nv2est.numComidas === 5 ? "selected" : ""}>5</option>
-                <option value="6" ${nv2est.numComidas === 6 ? "selected" : ""}>6</option>
-                <option value="7" ${nv2est.numComidas === 7 ? "selected" : ""}>7</option>
-              </select>
-              <div class="obj-sub">&nbsp;</div>
-            </div>
           </div>
           ${(() => {
             const carbG = Number(nv2est.objetivo.carbohidratos) || 0;
@@ -19782,82 +19850,7 @@ function renderDetailObjetivo(c) {
             if (pct >= UMBRAL_GRASA_BAJA_PCT) return '';
             return `<div class="obj-note" style="border-left-color:#ff9800;margin-top:10px;">⚠️ <strong>Grasa baja</strong>: ${grT} g son un ${pct.toFixed(0)} % de las kcal (${(grT / pesoRef.peso).toFixed(1).replace('.', ',')} g/kg), por debajo del ${UMBRAL_GRASA_BAJA_PCT} % que recomienda la guía (20–35 %). Aviso suave: en una preparación de competición se baja a propósito, pero no lo mantengas muchas semanas. <span style="color:var(--muted);">Guía · EFSA</span></div>`;
           })()}
-          ${(() => {
-            const dse = dseNormalizar(nv2est.diaSinEntreno);
-            const cab = `<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;"><input type="checkbox" ${dse.activo ? 'checked' : ''} onchange="nv2SetDiaSinEntreno('${c.id}','activo',this.checked)"> <strong>📅 Día sin entreno</strong> <span style="color:#8a9bb5;">· opcional: marca los días que no entrena y usa otro menú (con ✕ quitas comidas)</span></label>`;
-            if (!dse.activo) return `<div style="margin-top:12px;padding:10px 12px;border-radius:8px;background:#1a1f2e;">${cab}</div>`;
-            const mm = (() => {
-              const regs = (c.seguimientoCorporal || []).slice().sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
-              const r = regs.find(x => Number(x.composicion && x.composicion.comp && x.composicion.comp.masaMagra) > 0);
-              return r ? Number(r.composicion.comp.masaMagra) : 0;
-            })();
-            const diasFijos = dse.diasSemana.filter(Boolean).length;
-            const R = nv2CalcDiaSinEntreno(nv2est, nv2objetivoEfectivo, diasFijos, pesoRef.peso, mm);
-            const fmt = n => Math.round(n).toLocaleString('es-ES');
-            const sg = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
-            const hoy = fechaLocalISO();
-            const hoyEs = dseEsSinEntreno(dse, hoy);
-            const chip = (activo, col) => `border:1px solid ${activo ? col : '#34405A'};background:${activo ? col + '33' : 'transparent'};color:${activo ? '#e6edf7' : '#8a9bb5'};`;
-            const chipsDias = dse.diasSemana.map((on, k) => `<button type="button" title="${DSE_DIAS_LARGO[k]}: ${on ? 'sin entreno' : 'entrena'}" onclick="nv2ToggleDiaSemanaSinEntreno('${c.id}',${k})" style="${chip(on, '#38bdf8')}width:38px;height:38px;border-radius:50%;font-size:13px;font-weight:700;cursor:pointer;padding:0;">${DSE_DIAS[k]}</button>`).join('');
-            // Tira de la semana (lunes a domingo) con las kcal de cada día; las flechas cambian de semana
-            const off = Number(nv2est.dseSemanaOffset) || 0;
-            const lunes = dseSumarDias(hoy, -dseIdxSemana(hoy) + off * 7);
-            const dias = Array.from({ length: 7 }, (_, k) => {
-              const iso = dseSumarDias(lunes, k), e = dseEsSinEntreno(dse, iso);
-              return { iso, k, e, kcal: e.sin ? R.kcalDescanso : R.kcalEntreno };
-            });
-            const mediaSem = dias.reduce((a, x) => a + x.kcal, 0) / 7;
-            const nSin = dias.filter(x => x.e.sin).length;
-            const colDia = x => x.e.motivo === 'periodo' ? '#f59e0b' : (x.e.motivo === 'dia' ? '#a78bfa' : (x.e.sin ? '#38bdf8' : '#3b82f6'));
-            const etqDia = x => x.e.motivo === 'periodo' ? 'periodo' : (x.e.motivo === 'dia' ? (x.e.sin ? 'día suelto' : 'entreno (suelto)') : (x.e.sin ? 'sin entreno' : 'entreno'));
-            const tira = dias.map(x => {
-              const h = x.e.sin ? 40 : 60;
-              const esHoy = x.iso === hoy;
-              return `<div onclick="nv2ToggleDiaSueltoSinEntreno('${c.id}','${x.iso}')" title="Toca para cambiar solo este día (${x.e.sin ? 'pasar a entreno' : 'pasar a sin entreno'})" style="flex:1;min-width:0;text-align:center;padding:4px 2px;border-radius:8px;cursor:pointer;${esHoy ? 'background:#232b3d;outline:1px solid #e8ff00;' : ''}">
-                <div style="font-size:10px;color:#8a9bb5;">${DSE_DIAS[x.k]} ${dseFechaCorta(x.iso)}</div>
-                <div style="height:64px;display:flex;align-items:flex-end;justify-content:center;"><div style="width:70%;max-width:34px;height:${h}px;border-radius:4px 4px 0 0;background:${colDia(x)};opacity:${x.e.sin ? 1 : .55};"></div></div>
-                <div style="font-size:9px;color:${x.e.motivo === 'periodo' ? '#fbbf24' : (x.e.motivo === 'dia' ? '#c4b5fd' : '#6b7280')};">${etqDia(x)}</div>
-              </div>`;
-            }).join('');
-            const btnNav = 'background:transparent;border:1px solid #34405A;border-radius:6px;color:#9aa8bf;font-size:12px;padding:3px 9px;cursor:pointer;';
-            const estadoPer = p => p.hasta < hoy ? { t: 'terminado', c: '#6b7280' } : (p.desde <= hoy ? { t: 'activo ahora', c: '#fbbf24' } : { t: 'próximo', c: '#7dd3fc' });
-            const filasPer = dse.periodos.map(p => {
-              const st = estadoPer(p);
-              return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid #1f2937;font-size:12px;${p.hasta < hoy ? 'opacity:.6;' : ''}">
-                <span style="color:#cbd5e1;">${p.desde === p.hasta ? dseFechaCorta(p.desde) : dseFechaCorta(p.desde) + ' → ' + dseFechaCorta(p.hasta)}</span>
-                <span style="color:${st.c};font-weight:700;">${st.t}</span>
-                <span style="color:#8a9bb5;flex:1;min-width:80px;">${p.nota ? esc(p.nota) : ''}</span>
-                <button type="button" title="Quitar este periodo" onclick="nv2QuitarPeriodoSinEntreno('${c.id}','${esc(p.id)}')" style="${btnNav}">✕</button>
-              </div>`;
-            }).join('');
-            return `<div style="margin-top:12px;padding:10px 12px;border-radius:8px;background:#1a1f2e;border-left:3px solid #38bdf8;">
-              ${cab}
-              <div style="margin-top:8px;font-size:13px;color:${hoyEs.sin ? '#7dd3fc' : '#cbd5e1'};">Hoy (${DSE_DIAS_LARGO[dseIdxSemana(hoy)]} ${dseFechaCorta(hoy)}): <strong>${hoyEs.sin ? `día sin entreno${hoyEs.motivo === 'periodo' ? ' (periodo con fecha)' : ''}` : 'día de entreno'}</strong></div>
-              <div style="margin-top:14px;font-size:12px;font-weight:700;color:#8fa3b8;text-transform:uppercase;">1 · Días fijos de cada semana</div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${chipsDias}</div>
-              <div style="font-size:11px;color:#6b7280;margin-top:6px;">Marca los días que NO entrena (azul = sin entreno). Se repiten todas las semanas${diasFijos ? `: ${diasFijos} ${diasFijos === 1 ? 'día' : 'días'} fijos` : ': ahora ninguno'}.</div>
-
-              <div style="margin-top:14px;font-size:12px;font-weight:700;color:#8fa3b8;text-transform:uppercase;">2 · Periodos con fecha <span style="font-weight:400;text-transform:none;">(cliente malo, vacaciones…; todos los días del periodo cuentan)</span></div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;">
-                <label style="font-size:12px;color:#8a9bb5;">Del <input type="date" id="dse_desde" value="${hoy}" class="form-input" style="width:auto;padding:5px 8px;"></label>
-                <label style="font-size:12px;color:#8a9bb5;">al <input type="date" id="dse_hasta" value="${dseSumarDias(hoy, 2)}" class="form-input" style="width:auto;padding:5px 8px;"></label>
-                <input type="text" id="dse_nota" maxlength="80" placeholder="Motivo (opcional)" class="form-input" style="flex:1;min-width:120px;padding:5px 8px;">
-                <button type="button" class="btn btn-ghost btn-sm" onclick="nv2AnadirPeriodoSinEntreno('${c.id}')">+ Añadir periodo</button>
-              </div>
-              ${filasPer ? `<div style="margin-top:6px;">${filasPer}</div>` : '<div style="font-size:11px;color:#6b7280;margin-top:6px;">Sin periodos. Cuando pasa la fecha de fin, el periodo se apaga solo y el objetivo vuelve al normal.</div>'}
-
-              <div style="margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <div style="font-size:12px;font-weight:700;color:#8fa3b8;text-transform:uppercase;">3 · Semana ${dseFechaCorta(lunes)} → ${dseFechaCorta(dseSumarDias(lunes, 6))}</div>
-                <button type="button" style="${btnNav}" onclick="nv2MoverSemanaSinEntreno('${c.id}',-1)">←</button>
-                <button type="button" style="${btnNav}" onclick="nv2MoverSemanaSinEntreno('${c.id}',0)">Esta semana</button>
-                <button type="button" style="${btnNav}" onclick="nv2MoverSemanaSinEntreno('${c.id}',1)">→</button>
-              </div>
-              <div style="display:flex;gap:4px;margin-top:8px;">${tira}</div>
-              <div style="font-size:12px;color:#8a9bb5;margin-top:8px;line-height:1.5;">Esta semana: <strong style="color:#cbd5e1;">${nSin} ${nSin === 1 ? 'día' : 'días'} sin entreno</strong>. <span style="color:#fbbf24;">Naranja = periodo con fecha.</span> <span style="color:#c4b5fd;">Violeta = día suelto.</span> <strong style="color:#cbd5e1;">Toca un día de la tira para cambiarlo solo ese día</strong> (vuelve a tocarlo para dejarlo como estaba).</div>
-              <div style="font-size:11px;color:#6b7280;margin-top:8px;">Esto solo dice qué días usa el cliente el menú de «Día sin entreno». En Nutrición, en esa pestaña, quitas con ✕ las comidas que no hace ese día (ahí es donde baja la comida) y «Rehacer desde el menú de entreno» copia los mismos platos.</div>
-            </div>`;
-          })()}
-          <div class="obj-sec-sub" style="margin:10px 0 0;">Este objetivo (macros y comidas) es lo que usa 🥗 Nutrición para armar el menú real con alimentos concretos.</div>
+          <div class="obj-sec-sub" style="margin:10px 0 0;">Este objetivo (macros) es lo que usa 🥗 Nutrición para armar el menú real con alimentos concretos. Allí también eliges cuántas comidas hace y los días sin entreno.</div>
         </div>
         <details class="obj-det" style="margin-top:18px;"><summary><span class="obj-dot" style="background:${estim.ajusteCol};"></span>📈 ¿Hay que ajustar algo? <span class="obj-step-sub">seguimiento del peso</span></summary>
         <div style="margin-top:4px;">
