@@ -13756,7 +13756,7 @@ function dseNormalizar(d) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k >= corte && (d.excepciones[k] === 'sin' || d.excepciones[k] === 'entreno')) excepciones[k] = d.excepciones[k];
     });
   }
-  return { activo: !!d.activo, carbosMenos: d.carbosMenos === undefined ? 60 : Math.max(0, Math.round(Number(d.carbosMenos) || 0)), diasSemana: ds, periodos, excepciones };
+  return { activo: !!d.activo, carbosMenos: 0 /* dic 2026: ya no se bajan hidratos; el día baja quitando comidas (✕) en el menú de descanso */, diasSemana: ds, periodos, excepciones };
 }
 function dseIdxSemana(iso) { return (new Date(iso + 'T12:00:00').getDay() + 6) % 7; }   // 0 = lunes … 6 = domingo
 function dseSumarDias(iso, n) {
@@ -18044,7 +18044,7 @@ function mcRehacerDescanso(clienteId) {
   const c = (state.clients || []).find(x => String(x.id) === String(clienteId)); if (!c) return;
   const est = nv2Estado(clienteId), mc = mcEst(clienteId), sn = mcSnapsInit(est);
   if (mcVistaDe(est) !== 'd' || !sn.e || !Object.keys(sn.e.principal || {}).length) { state.alert = { type: 'error', msg: 'Primero tiene que haber un menú de entreno hecho.' }; render(); return; }
-  if (!confirm('Esto sustituye el menú de día sin entreno por una copia nueva del de entreno, con los hidratos bajados. Pierdes lo que hubieras retocado en esta pestaña. ¿Seguir?')) return;
+  if (!confirm('Esto sustituye el menú de día sin entreno por una copia nueva del de entreno, (mismos platos y equivalentes). Pierdes lo que hubieras retocado en esta pestaña. ¿Seguir?')) return;
   sn.d = mcTomarSnap(est, mc);
   const b = mcConVista(c, 'e', () => mcCrearBorradorDescanso(c));
   if (!b) { state.alert = { type: 'error', msg: 'No se ha podido rehacer el menú de descanso.' }; render(); return; }
@@ -18079,7 +18079,7 @@ function mcCrearBorradorDescanso(c) {
   const r = mcConstruirDiaSinEntreno(c);
   const sinQ = o => { const q = copia(o) || {}; Object.keys(q).forEach(k => { if (mcQuitadaD(est, Number(k))) delete q[k]; }); return q; };
   if (r.ok) return { snap: { principal: sinQ(mc.principal), marcados: r.snap.marcados, ajustes: r.snap.ajustes, sueltos: mcSueltosDescansoPorDefecto(), fijas: {}, gramos: r.gramos, quitados: copia(mc.quitados), anadidos: copia(mc.anadidos) },
-    nota: `Borrador: parte del menú de entreno quitando ${Math.round(r.logrado)} g de hidratos repartidos en todas las comidas${r.descartados.length ? ' (sin ofrecer por pasarse del margen: ' + r.descartados.join(', ') + ')' : ''}. Retócalo, recalcula y cuadra como el de entreno.` };
+    nota: `Borrador: mismo menú que el de entreno${r.logrado >= 1 ? ' con ' + Math.round(r.logrado) + ' g menos de hidratos' : ''}${r.descartados.length ? ' (sin ofrecer por pasarse del margen: ' + r.descartados.join(', ') + ')' : ''}. Quita con ✕ las comidas que no haga ese día y pulsa «Calcular lista de platos».` };
   return { snap: { principal: sinQ(mc.principal), marcados: sinQ(mc.marcados), ajustes: copia(mc.ajustes), sueltos: copia(mc.sueltos), fijas: copia(mc.fijasCli), gramos: copia(est.gramosComidaV4), macros: copia(est.repartoMacroV4), quitados: copia(mc.quitados), anadidos: copia(mc.anadidos) },
     nota: `No he podido bajar los hidratos solo (${r.motivo}): parte de una copia del menú de entreno. Ajústalo a mano.` };
 }
@@ -18114,7 +18114,7 @@ function mcTabsHtml(c) {
     ? `<div class="nu-hint" style="margin-top:6px;">Este es el menú que ve el cliente los días sin entreno (calendario en 🎯 Objetivo). Tiene su propio reparto, sus equivalentes y sus propias raciones fijas (🔒): aquí puedes fijar o soltar cantidades sin tocar el de entreno. Para quitar una comida ese día (p. ej. el post-entreno) usa su ✕: sus macros no cuentan y el cliente no la ve. Un solo botón guarda los dos menús.${est.notaBorradorMc ? `<br><b style="color:#7dd3fc;">${esc(est.notaBorradorMc)}</b>` : ''}</div>`
     : (!sn.d ? `<div class="nu-hint" style="margin-top:6px;">Aún no hay menú de día sin entreno: pulsa la pestaña «Día sin entreno» y se crea un borrador a partir de este.</div>` : '');
   return `<div style="margin:8px 0;padding:8px 10px;border:1px solid #3a4555;border-radius:8px;">
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">${btn('e', '🏋️ Día de entreno')}${btn('d', '🌙 Día sin entreno')}${obj}${v === 'd' && sn.d ? `<button class="btn btn-ghost btn-sm" title="Vuelve a copiar el menú de entreno de ahora (mismos platos y equivalentes) con los hidratos bajados" onclick="mcRehacerDescanso('${c.id}')">🔄 Rehacer desde el menú de entreno</button>` : ''}</div>${nota}</div>`;
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">${btn('e', '🏋️ Día de entreno')}${btn('d', '🌙 Día sin entreno')}${obj}${v === 'd' && sn.d ? `<button class="btn btn-ghost btn-sm" title="Vuelve a copiar el menú de entreno de ahora (mismos platos y equivalentes)" onclick="mcRehacerDescanso('${c.id}')">🔄 Rehacer desde el menú de entreno</button>` : ''}</div>${nota}</div>`;
 }
 // Lee un día guardado (dias[1]) a principal / equivalentes / ajustes, igual que mcAplicarPendiente pero sin candado.
 function mcLeerComidasDescanso(d) {
@@ -19784,7 +19784,7 @@ function renderDetailObjetivo(c) {
           })()}
           ${(() => {
             const dse = dseNormalizar(nv2est.diaSinEntreno);
-            const cab = `<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;"><input type="checkbox" ${dse.activo ? 'checked' : ''} onchange="nv2SetDiaSinEntreno('${c.id}','activo',this.checked)"> <strong>📅 Día sin entreno</strong> <span style="color:#8a9bb5;">· opcional: baja solo los hidratos</span></label>`;
+            const cab = `<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;"><input type="checkbox" ${dse.activo ? 'checked' : ''} onchange="nv2SetDiaSinEntreno('${c.id}','activo',this.checked)"> <strong>📅 Día sin entreno</strong> <span style="color:#8a9bb5;">· opcional: marca los días que no entrena y usa otro menú (con ✕ quitas comidas)</span></label>`;
             if (!dse.activo) return `<div style="margin-top:12px;padding:10px 12px;border-radius:8px;background:#1a1f2e;">${cab}</div>`;
             const mm = (() => {
               const regs = (c.seguimientoCorporal || []).slice().sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
@@ -19811,12 +19811,12 @@ function renderDetailObjetivo(c) {
             const colDia = x => x.e.motivo === 'periodo' ? '#f59e0b' : (x.e.motivo === 'dia' ? '#a78bfa' : (x.e.sin ? '#38bdf8' : '#3b82f6'));
             const etqDia = x => x.e.motivo === 'periodo' ? 'periodo' : (x.e.motivo === 'dia' ? (x.e.sin ? 'día suelto' : 'entreno (suelto)') : (x.e.sin ? 'sin entreno' : 'entreno'));
             const tira = dias.map(x => {
-              const h = Math.max(8, Math.round(60 * x.kcal / (R.kcalEntreno || 1)));
+              const h = x.e.sin ? 40 : 60;
               const esHoy = x.iso === hoy;
               return `<div onclick="nv2ToggleDiaSueltoSinEntreno('${c.id}','${x.iso}')" title="Toca para cambiar solo este día (${x.e.sin ? 'pasar a entreno' : 'pasar a sin entreno'})" style="flex:1;min-width:0;text-align:center;padding:4px 2px;border-radius:8px;cursor:pointer;${esHoy ? 'background:#232b3d;outline:1px solid #e8ff00;' : ''}">
                 <div style="font-size:10px;color:#8a9bb5;">${DSE_DIAS[x.k]} ${dseFechaCorta(x.iso)}</div>
                 <div style="height:64px;display:flex;align-items:flex-end;justify-content:center;"><div style="width:70%;max-width:34px;height:${h}px;border-radius:4px 4px 0 0;background:${colDia(x)};opacity:${x.e.sin ? 1 : .55};"></div></div>
-                <div style="font-size:11px;color:${x.e.sin ? '#7dd3fc' : '#cbd5e1'};font-weight:${x.e.sin ? 700 : 400};">${fmt(x.kcal)}</div>
+                <div style="font-size:11px;color:${x.e.sin ? '#7dd3fc' : '#cbd5e1'};font-weight:${x.e.sin ? 700 : 400};">${x.e.sin ? 'sin' : 'entreno'}</div>
                 <div style="font-size:9px;color:${x.e.motivo === 'periodo' ? '#fbbf24' : (x.e.motivo === 'dia' ? '#c4b5fd' : '#6b7280')};">${etqDia(x)}</div>
               </div>`;
             }).join('');
@@ -19833,20 +19833,7 @@ function renderDetailObjetivo(c) {
             }).join('');
             return `<div style="margin-top:12px;padding:10px 12px;border-radius:8px;background:#1a1f2e;border-left:3px solid #38bdf8;">
               ${cab}
-              <div style="margin-top:8px;font-size:13px;color:${hoyEs.sin ? '#7dd3fc' : '#cbd5e1'};">Hoy (${DSE_DIAS_LARGO[dseIdxSemana(hoy)]} ${dseFechaCorta(hoy)}): <strong>${hoyEs.sin ? `día sin entreno · ${R.carbDescanso} g de hidratos · ${fmt(R.kcalDescanso)} kcal${hoyEs.motivo === 'periodo' ? ' (periodo con fecha)' : ''}` : `día de entreno · ${R.carbEntreno} g de hidratos · ${fmt(R.kcalEntreno)} kcal`}</strong></div>
-              <div class="obj-adj" style="margin-top:10px;">
-                <label>Hidratos que baja (g)</label>
-                <input type="number" min="0" step="5" inputmode="decimal" class="form-input" value="${dse.carbosMenos}" onchange="nv2SetDiaSinEntreno('${c.id}','carbosMenos',this.value)">
-                <span>Orientativo: 50-75 g (unas 200-300 kcal). Lo editas tú, sin límite.</span>
-              </div>
-              <div style="overflow-x:auto;"><table style="font-size:12px;border-collapse:collapse;min-width:360px;width:100%;">
-                <tr style="color:#8a9bb5;text-align:right;"><th style="text-align:left;padding:3px 6px;"></th><th style="padding:3px 6px;">Proteína</th><th style="padding:3px 6px;">Hidratos</th><th style="padding:3px 6px;">Grasa</th><th style="padding:3px 6px;">Kcal</th></tr>
-                <tr style="text-align:right;"><td style="text-align:left;padding:3px 6px;">Día de entreno</td><td style="padding:3px 6px;">${nv2objetivoEfectivo.proteina} g</td><td style="padding:3px 6px;">${R.carbEntreno} g</td><td style="padding:3px 6px;">${nv2objetivoEfectivo.grasa} g</td><td style="padding:3px 6px;">${fmt(R.kcalEntreno)}</td></tr>
-                <tr style="text-align:right;color:#7dd3fc;"><td style="text-align:left;padding:3px 6px;"><strong>Día sin entreno</strong></td><td style="padding:3px 6px;">${nv2objetivoEfectivo.proteina} g</td><td style="padding:3px 6px;"><strong>${R.carbDescanso} g</strong></td><td style="padding:3px 6px;">${nv2objetivoEfectivo.grasa} g</td><td style="padding:3px 6px;"><strong>${fmt(R.kcalDescanso)}</strong> (${sg(-R.kcalMenos)})</td></tr>
-              </table></div>
-              ${R.avisos.map(a => `<div class="obj-note" style="border-left-color:#ff9800;margin-top:8px;">⚠️ ${a}</div>`).join('')}
-              ${!R.tieneMasaMagra ? '<div style="font-size:11px;color:#6b7280;margin-top:8px;">Sin composición corporal registrada no se puede comprobar la energía disponible (30 kcal/kg de masa magra).</div>' : ''}
-
+              <div style="margin-top:8px;font-size:13px;color:${hoyEs.sin ? '#7dd3fc' : '#cbd5e1'};">Hoy (${DSE_DIAS_LARGO[dseIdxSemana(hoy)]} ${dseFechaCorta(hoy)}): <strong>${hoyEs.sin ? `día sin entreno${hoyEs.motivo === 'periodo' ? ' (periodo con fecha)' : ''}` : 'día de entreno'}</strong></div>
               <div style="margin-top:14px;font-size:12px;font-weight:700;color:#8fa3b8;text-transform:uppercase;">1 · Días fijos de cada semana</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${chipsDias}</div>
               <div style="font-size:11px;color:#6b7280;margin-top:6px;">Marca los días que NO entrena (azul = sin entreno). Se repiten todas las semanas${diasFijos ? `: ${diasFijos} ${diasFijos === 1 ? 'día' : 'días'} fijos` : ': ahora ninguno'}.</div>
@@ -19867,8 +19854,8 @@ function renderDetailObjetivo(c) {
                 <button type="button" style="${btnNav}" onclick="nv2MoverSemanaSinEntreno('${c.id}',1)">→</button>
               </div>
               <div style="display:flex;gap:4px;margin-top:8px;">${tira}</div>
-              <div style="font-size:12px;color:#8a9bb5;margin-top:8px;line-height:1.5;">Esta semana: <strong style="color:#cbd5e1;">${nSin} ${nSin === 1 ? 'día' : 'días'} sin entreno</strong>. Media de <strong style="color:#cbd5e1;">${fmt(mediaSem)} kcal al día</strong> (${sg(Math.round(mediaSem - R.kcalEntreno))} kcal al día frente a una semana sin descansos, ${sg(Math.round((mediaSem - R.kcalEntreno) * 7))} kcal en la semana). Lo que cuenta es esa media. <span style="color:#fbbf24;">Naranja = periodo con fecha.</span> <span style="color:#c4b5fd;">Violeta = día suelto.</span> <strong style="color:#cbd5e1;">Toca un día de la tira para cambiarlo solo ese día</strong> (vuelve a tocarlo para dejarlo como estaba).</div>
-              <div style="font-size:11px;color:#6b7280;margin-top:8px;">Solo es el objetivo de esos días: el menú lo ajustas tú a mano. La proteína y la grasa no cambian. Los avisos no bloquean nada.</div>
+              <div style="font-size:12px;color:#8a9bb5;margin-top:8px;line-height:1.5;">Esta semana: <strong style="color:#cbd5e1;">${nSin} ${nSin === 1 ? 'día' : 'días'} sin entreno</strong>. <span style="color:#fbbf24;">Naranja = periodo con fecha.</span> <span style="color:#c4b5fd;">Violeta = día suelto.</span> <strong style="color:#cbd5e1;">Toca un día de la tira para cambiarlo solo ese día</strong> (vuelve a tocarlo para dejarlo como estaba).</div>
+              <div style="font-size:11px;color:#6b7280;margin-top:8px;">Esto solo dice qué días usa el cliente el menú de «Día sin entreno». En Nutrición, en esa pestaña, quitas con ✕ las comidas que no hace ese día (ahí es donde baja la comida) y «Rehacer desde el menú de entreno» copia los mismos platos.</div>
             </div>`;
           })()}
           <div class="obj-sec-sub" style="margin:10px 0 0;">Este objetivo (macros y comidas) es lo que usa 🥗 Nutrición para armar el menú real con alimentos concretos.</div>
