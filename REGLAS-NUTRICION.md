@@ -158,6 +158,12 @@ Un solo botón guarda los dos: `dias[0]` = entreno (con el calendario en `menu_c
 La app (fecha del móvil) enseña `dias[1]` los días sin entreno y `dias[0]` el resto, sin aviso ni cifras; cualquier fallo → menú normal. Los platos conservan su id, así que las elecciones del cliente siguen valiendo.
 Al abrir el cliente, la pestaña que sale es la del día de hoy. Si solo cambia el calendario (L-D, periodos, día suelto) se actualiza solo en el plan; si cambias los hidratos a quitar, hay que ajustar y guardar la pestaña de descanso. No probado aún en la app real.
 
+**1-dic-2026 — Comidas quitadas y menú compartido en el día sin entreno (prueba/index.html; la app no cambia), decidido por Juan (opción A):**
+- En la pestaña «Día sin entreno», cada comida lleva un **✕ Quitar** (p. ej. el post-entreno). **Sus macros se pierden** (el día baja; las demás comidas mantienen su objetivo, no se reparten). La comida queda como caja punteada con «＋ Volver a poner» (recupera lo que tenía; si no había nada, parte del menú de entreno y hay que pulsar «Calcular lista de platos»). No se pueden quitar todas.
+- Las comidas quitadas no cuentan en: validación y guardado, «Calcular lista de platos», peor caso, combinaciones del día, barra de huecos, reparto de macros por comida (el objetivo del día que se enseña descuenta lo que tenía asignado esa comida). La tarjeta «hidratos a quitar» de Objetivo sigue aplicándose igual; si basta con quitar la comida, se pone a 0.
+- Se guarda en `dias[1].comidas_quitadas` (índices de comida, solo para reabrir el panel igual); `dias[1].comidas` simplemente no lleva esa comida, conserva los ids (`c1`, `c3`…) y el cliente ve «Comida 1, 2, 3…» renumeradas. La app no cambia: las reglas «no juntos» van por id de plato. Al cambiar el nº de comidas se borran las quitadas.
+- Botón **🔄 Rehacer desde el menú de entreno** en la pestaña de descanso: vuelve a copiar el menú de entreno de ahora (mismos platos y equivalentes, hidratos bajados, sin las comidas quitadas), para no tener que cuadrar dos menús por separado; pide confirmación porque pierde lo retocado en descanso.
+
 ### Qué sigue valiendo del resto de la hoja
 
 - Sección 0 (reglas de trabajo para toda IA), con el punto 3 ajustado como se indica allí.
