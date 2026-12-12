@@ -2690,7 +2690,9 @@ function abrirConfirm(mensaje, accionConfirmar, opciones = {}) {
     tipo: 'confirm', mensaje, accionConfirmar,
     titulo: opciones.titulo || '¿Estás seguro?',
     textoConfirmar: opciones.textoConfirmar || 'Confirmar',
-    peligro: opciones.peligro !== false
+    peligro: opciones.peligro !== false,
+    textoAlternativa: opciones.textoAlternativa || null,
+    accionAlternativa: opciones.accionAlternativa || null
   };
   render();
 }
@@ -2704,6 +2706,11 @@ function abrirPrompt(mensaje, valorInicial, accionConfirmar, opciones = {}) {
   setTimeout(() => document.getElementById('promptSistemaInput')?.focus(), 50);
 }
 function cerrarModalSistema() { state.modalSistema = null; render(); }
+function ejecutarAlternativaSistema() {
+  const accion = state.modalSistema?.accionAlternativa;
+  state.modalSistema = null; render();
+  if (accion) accion();
+}
 function ejecutarConfirmSistema() {
   const accion = state.modalSistema?.accionConfirmar;
   state.modalSistema = null; render();
@@ -2740,6 +2747,7 @@ function renderModalSistema() {
           <div class="modal-sub" style="white-space:pre-wrap;">${esc(m.mensaje)}</div>
           <div class="modal-footer">
             <button class="btn" onclick="cerrarModalSistema()">Cancelar</button>
+            ${m.textoAlternativa ? `<button class="btn" onclick="ejecutarAlternativaSistema()">${esc(m.textoAlternativa)}</button>` : ''}
             <button class="btn ${m.peligro ? 'btn-danger' : 'btn-primary'}" onclick="ejecutarConfirmSistema()">${esc(m.textoConfirmar)}</button>
           </div>
         </div>
@@ -26025,6 +26033,29 @@ function pedirTipoBloque(modelo, defaultKey, callback) {
   );
 }
 
+// Inicio de un bloque nuevo: si hoy no es lunes, propone el lunes siguiente (los bloques cuadran de lunes a domingo)
+// o empezar hoy. Llama a cb(fechaInicioISO). El bloque anterior se cierra el día antes del inicio elegido.
+function elegirInicioBloque(cb) {
+  const hoy = new Date();
+  const dow = (hoy.getDay() + 6) % 7; // 0 = lunes
+  if (dow === 0) return cb(fechaLocalISO(hoy));
+  const lun = new Date(hoy); lun.setDate(lun.getDate() + 7 - dow);
+  const txt = lun.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+  const hoyTxt = hoy.toLocaleDateString('es-ES', { weekday: 'long' });
+  abrirConfirm(`Hoy es ${hoyTxt}. Los bloques cuadran mejor de lunes a domingo.\n\n¿Cuándo empieza el bloque nuevo?`,
+    () => cb(fechaLocalISO(lun)),
+    { titulo: 'Inicio del bloque', textoConfirmar: 'El ' + txt, peligro: false, textoAlternativa: 'Hoy', accionAlternativa: () => cb(fechaLocalISO(hoy)) });
+}
+function finBloqueAnterior(activo, inicioISO) {
+  const hoyISO = fechaLocalISO();
+  if (inicioISO <= hoyISO) return hoyISO;
+  const d = new Date(inicioISO + 'T00:00:00'); d.setDate(d.getDate() - 1);
+  let fin = fechaLocalISO(d);
+  const ini = String(activo.fecha_inicio || '').slice(0, 10);
+  if (ini > fin) fin = ini;
+  return fin;
+}
+
 // "+ Nuevo mesociclo": suma dentro del MISMO bloque (misma rutina/objetivo, sigue el nombre del
 // mesociclo activo). Cierra el activo anterior (fecha_fin = hoy) y numera +1 dentro de ese bloque.
 // Si todavía no hay ningún mesociclo activo, se comporta como "Cambiar de bloque" (pide nombre).
@@ -26039,12 +26070,12 @@ async function crearMesociclo() {
   const siguienteNumero = delMismoBloque.length ? Math.max(...delMismoBloque.map(m => m.numero || 0)) + 1 : 1;
   const hoy = fechaLocalISO();
   const modelo = state.clientDetail.modelo_periodizacion || 'ATR';
-  pedirTipoBloque(modelo, activo.tipo_atr || null, async (tipoAtr) => {
+  pedirTipoBloque(modelo, activo.tipo_atr || null, (tipoAtr) => elegirInicioBloque(async (inicio) => {
     try {
-      await supabase('mesociclos', { method: 'PATCH', filter: `id=eq.${activo.id}`, body: { fecha_fin: hoy } });
+      await supabase('mesociclos', { method: 'PATCH', filter: `id=eq.${activo.id}`, body: { fecha_fin: finBloqueAnterior(activo, inicio) } });
       await supabase('mesociclos', {
         method: 'POST',
-        body: { cliente_id: clienteId, numero: siguienteNumero, nombre: bloqueNombre, fecha_inicio: hoy, fecha_fin: null, tipo_atr: tipoAtr || null }
+        body: { cliente_id: clienteId, numero: siguienteNumero, nombre: bloqueNombre, fecha_inicio: inicio, fecha_fin: null, tipo_atr: tipoAtr || null }
       });
       state.alert = { type: 'success', msg: `✅ ${bloqueNombre ? bloqueNombre + ' ' : 'Mesociclo '}${siguienteNumero} creado` };
       await loadClientDetail(state.clientDetail.codigo, { seleccionarActivo: true });
@@ -26053,7 +26084,7 @@ async function crearMesociclo() {
       state.alert = { type: 'error', msg: `Error creando mesociclo: ${e.message}` };
       render();
     }
-  });
+  }));
 }
 
 // "🔄 Cambiar de bloque": pide nombre nuevo (ej. "Especialización Tríceps") y arranca en el
@@ -26067,14 +26098,14 @@ async function cambiarDeBloqueMesociclo() {
     const hoy = fechaLocalISO();
     const modelo = state.clientDetail.modelo_periodizacion || 'ATR';
     // Bloque nuevo: sugerimos por defecto Acumulación·Carga (ATR) o Carga (CSD), lo más habitual en ambos.
-    pedirTipoBloque(modelo, modeloEsCSD(modelo) ? 'carga' : 'acu_carga', async (tipoAtr) => {
+    pedirTipoBloque(modelo, modeloEsCSD(modelo) ? 'carga' : 'acu_carga', (tipoAtr) => elegirInicioBloque(async (inicio) => {
       try {
         if (activo) {
-          await supabase('mesociclos', { method: 'PATCH', filter: `id=eq.${activo.id}`, body: { fecha_fin: hoy } });
+          await supabase('mesociclos', { method: 'PATCH', filter: `id=eq.${activo.id}`, body: { fecha_fin: finBloqueAnterior(activo, inicio) } });
         }
         await supabase('mesociclos', {
           method: 'POST',
-          body: { cliente_id: clienteId, numero: 1, nombre: nombre.trim() || null, fecha_inicio: hoy, fecha_fin: null, tipo_atr: tipoAtr || null }
+          body: { cliente_id: clienteId, numero: 1, nombre: nombre.trim() || null, fecha_inicio: inicio, fecha_fin: null, tipo_atr: tipoAtr || null }
         });
         state.alert = { type: 'success', msg: `✅ Bloque "${nombre.trim() || 'sin nombre'}" creado (mesociclo 1)` };
         await loadClientDetail(state.clientDetail.codigo, { seleccionarActivo: true });
@@ -26083,7 +26114,7 @@ async function cambiarDeBloqueMesociclo() {
         state.alert = { type: 'error', msg: `Error creando bloque: ${e.message}` };
         render();
       }
-    });
+    }));
   }, { titulo: 'Cambiar de bloque' });
 }
 
