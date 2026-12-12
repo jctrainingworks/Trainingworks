@@ -8694,6 +8694,13 @@ function renderModalPropuestaMacrociclo() {
   const bloques = state.macrocicloPropuesta || [];
   const defs = state.macrocicloSemanasDef || Object.assign({}, MACRO_SEMANAS_DEF);
   const fmt = (iso, conAnio) => new Date(iso + 'T00:00:00').toLocaleDateString('es-ES', conAnio ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' }).replace(/\./g, '');
+  const fmtD = iso => new Date(iso + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
+  const iniISO = state.macrocicloPropuestaInicio || '';
+  const iniDow = iniISO ? new Date(iniISO + 'T00:00:00').getDay() : 1;
+  const DIAS_ES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const inicioInfo = !iniISO ? '' : (iniDow === 1
+    ? '<div style="font-size:11px;color:#34d399;margin-top:4px;">Lunes ✓</div>'
+    : `<div style="font-size:11px;color:#fbbf24;margin-top:4px;">⚠️ Empieza en ${DIAS_ES[iniDow]}. <button type="button" class="btn btn-ghost btn-sm" onclick="macrocicloPropuestaLunes(-1)">← lunes anterior</button> <button type="button" class="btn btn-ghost btn-sm" onclick="macrocicloPropuestaLunes(1)">lunes siguiente →</button></div>`);
   const fila = (b, idx) => {
     const color = CSD_TIPOS[b.tipo]?.color || '#666';
     const rango = rangoSemanasBloqueMacro(b.tipo, b.fecha_inicio);
@@ -8712,7 +8719,7 @@ function renderModalPropuestaMacrociclo() {
           </select>
           ${rango ? `<span class="mc-rec">recomendado ${rango.min}-${rango.max} sem</span>` : ''}
         </div>
-        <div class="mc-fechas">${fmt(b.fecha_inicio)} → ${fmt(b.fecha_fin)}<small>${b.semanas} ${b.semanas === 1 ? 'semana' : 'semanas'}</small></div>
+        <div class="mc-fechas">${new Date(b.fecha_inicio + 'T00:00:00').getDay() !== 1 ? '<span title="Este bloque no empieza en lunes" style="color:#fbbf24;">⚠ </span>' : ''}${fmtD(b.fecha_inicio)} → ${fmtD(b.fecha_fin)}<small>${b.semanas} ${b.semanas === 1 ? 'semana' : 'semanas'}</small></div>
         <div class="mc-stepper">
           <button class="mc-sb" onclick="macrocicloPropuestaSemanas(${idx}, -1)">−</button>
           <span class="mc-sem ${fuera ? 'warn' : ''}" title="${tip}">${b.semanas} sem</span>
@@ -8760,7 +8767,8 @@ function renderModalPropuestaMacrociclo() {
 <div class="mc-top">
   <div class="form-group">
     <label class="form-label">Inicio</label>
-    <input class="form-input" type="date" value="${state.macrocicloPropuestaInicio || ''}" ${regen ? 'disabled title="Al editar no se cambia el inicio"' : ''} onchange="macrocicloPropuestaCambiarInicio(this.value)" />
+    <input class="form-input" type="date" value="${state.macrocicloPropuestaInicio || ''}" onchange="${regen ? 'macrocicloPropuestaMoverInicio' : 'macrocicloPropuestaCambiarInicio'}(this.value)" />
+    ${inicioInfo}
   </div>
   ${asis ? `<div class="form-group">
     <label class="form-label">Etapa que empieza</label>
@@ -8866,6 +8874,7 @@ function renderLineaPeriodizacion(lista, eventos) {
   const total = Math.max(7, (fin - ini) / DIA + 1);
   const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const fmt = d => d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }).replace(/\./g, '');
+  const fmtD = d => d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
   const ticks = [];
   for (let m = new Date(ini.getFullYear(), ini.getMonth() + 1, 1); m <= fin; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
     ticks.push(`<div style="position:absolute;left:${(m - ini) / DIA / total * 100}%;top:0;bottom:0;border-left:1px dashed #34405A;padding-left:3px;font-size:10px;color:#8b98ad;white-space:nowrap;">${MES[m.getMonth()]}${m.getMonth() === 0 ? ' ' + String(m.getFullYear()).slice(2) : ''}</div>`);
@@ -8895,7 +8904,7 @@ function renderLineaPeriodizacion(lista, eventos) {
     const t = m.tipo_atr ? BLOQUE_TIPOS[m.tipo_atr] : null;
     const sem = b ? Math.max(1, Math.round(((b - a) / DIA + 1) / 7)) : null;
     const aqui = vig && vig.id === m.id;
-    return `<div style="display:flex;align-items:center;gap:8px;font-size:12px;padding:3px 0;color:${aqui ? '#fff' : '#9aa8bf'};${aqui ? 'font-weight:700;' : ''}"><span style="width:9px;height:9px;border-radius:50%;background:${t ? t.color : '#3a3a3a'};flex-shrink:0;"></span><span style="min-width:104px;">${esc(t ? t.label : 'Sin tipo')}</span><span>${fmt(a)} → ${b ? fmt(b) : 'abierto'}</span>${sem ? `<span style="color:#6b7280;">· ${sem} sem</span>` : ''}${aqui ? '<span style="color:#e8ff00;">← aquí</span>' : ''}</div>`;
+    return `<div style="display:flex;align-items:center;gap:8px;font-size:12px;padding:3px 0;color:${aqui ? '#fff' : '#9aa8bf'};${aqui ? 'font-weight:700;' : ''}"><span style="width:9px;height:9px;border-radius:50%;background:${t ? t.color : '#3a3a3a'};flex-shrink:0;"></span><span style="min-width:104px;">${esc(t ? t.label : 'Sin tipo')}</span><span>${a.getDay() !== 1 ? `<span title="Este bloque no empieza en lunes" style="color:#fbbf24;">⚠ </span>` : ''}${fmtD(a)} → ${b ? fmtD(b) : 'abierto'}</span>${sem ? `<span style="color:#6b7280;">· ${sem} sem</span>` : ''}${aqui ? '<span style="color:#e8ff00;">← aquí</span>' : ''}</div>`;
   }).join('');
   return `
     <div style="position:relative;height:16px;margin-top:18px;">${ticks.join('')}</div>
@@ -9071,7 +9080,10 @@ function renderDetailPeriodizacion(c) {
       </div>
     </div>
     <div class="nutri-card" style="margin-bottom:14px;">
-      <div class="nutri-card-title" style="margin-bottom:6px;">🗓️ Línea de tiempo</div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+        <div class="nutri-card-title" style="margin:0;">🗓️ Línea de tiempo</div>
+        ${csd && (c.mesociclos || []).some(esMacroAnual) ? `<button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="abrirEditarMacrociclo()" title="Cambiar la fecha de inicio y las semanas de cada bloque">✏️ Editar fechas</button>` : ''}
+      </div>
       ${renderLineaPeriodizacion(visibles, eventos)}
     </div>
     <div class="per-grid">
@@ -9601,6 +9613,25 @@ function macrocicloPropuestaCambiarInicio(valor) {
     abrirConfirm('Cambiar la fecha de inicio reconstruye la propuesta y pierdes lo que hayas editado. ¿Continuar?', hacer, { titulo: 'Cambiar inicio', textoConfirmar: 'Cambiar y regenerar' });
     render();
   } else hacer();
+}
+// Al EDITAR un macrociclo ya creado se mueve solo el inicio: se conservan tipos y semanas y se recalculan las fechas.
+function macrocicloPropuestaMoverInicio(valor) {
+  if (!valor) return;
+  state.macrocicloPropuestaInicio = valor;
+  encadenarMacrociclo();
+  state.macrocicloPropuestaEditada = true;
+  render();
+}
+// Lleva el inicio al lunes anterior (dir < 0) o al siguiente (dir > 0). Si ya es lunes no hace nada.
+function macrocicloPropuestaLunes(dir) {
+  const ini = state.macrocicloPropuestaInicio; if (!ini) return;
+  const d = new Date(ini + 'T00:00:00');
+  const dow = (d.getDay() + 6) % 7; // 0 = lunes
+  if (dow === 0) return;
+  d.setDate(d.getDate() + (dir < 0 ? -dow : 7 - dow));
+  const v = fechaLocalISO(d);
+  if (state.asistente && state.asistente.modo === 'regenerar') macrocicloPropuestaMoverInicio(v);
+  else macrocicloPropuestaCambiarInicio(v);
 }
 function macrocicloPropuestaDef(tipo, delta) {
   state.macrocicloSemanasDef[tipo] = Math.min(12, Math.max(1, state.macrocicloSemanasDef[tipo] + delta));
@@ -21784,6 +21815,17 @@ async function confirmarAsistente() {
   try {
     if (asis.modo === 'regenerar') {
       const ex = asis.existentes;
+      if (ex[0] && bloques[0].fecha_inicio !== dia(ex[0].fecha_inicio)) {
+        const dAntes = new Date(dia(ex[0].fecha_inicio) + 'T00:00:00'); dAntes.setDate(dAntes.getDate() - 1);
+        const ant = (c.mesociclos || []).find(m => m.fecha_fin && dia(m.fecha_fin) === fechaLocalISO(dAntes) && !ex.some(e => String(e.id) === String(m.id)));
+        if (ant) {
+          const f = new Date(bloques[0].fecha_inicio + 'T00:00:00'); f.setDate(f.getDate() - 1);
+          let finAnt = fechaLocalISO(f);
+          if (dia(ant.fecha_inicio) > finAnt) finAnt = dia(ant.fecha_inicio);
+          await supabase('mesociclos', { method: 'PATCH', filter: `id=eq.${ant.id}`, body: { fecha_fin: finAnt } });
+          hecho.push('bloque anterior ajustado');
+        }
+      }
       for (let i = 0; i < bloques.length; i++) {
         const b = bloques[i];
         const campos = { numero: asis.numBase + i + 1, nombre, fecha_inicio: b.fecha_inicio, fecha_fin: b.fecha_fin, tipo_atr: b.tipo };
