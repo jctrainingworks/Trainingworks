@@ -5193,6 +5193,23 @@ function ClientSession({ client, notionData, rutinaSugeridaId, comparativaActiva
                         }
                       }
 
+                      // Serie nueva (la última vez hizo menos): se usa el dato de su última serie, sin llamarlo "entreno anterior".
+                      let refSerieNueva = null;
+                      if (comparativaActiva && !tipoDescargaActivo && ultimaPorEjercicio[ex.nombre]) {
+                        const hechas = parseSeriesDetalle(ultimaPorEjercicio[ex.nombre].series_detalle);
+                        const ult = hechas[hechas.length - 1];
+                        if (ult && !hechas[index]) {
+                          const rg = /^\s*(\d+)(?:\s*[-–]\s*(\d+))?/.exec(rep || '');
+                          if (!ex.es_isometrico && ult.reps != null && ult.peso > 0 && rg && (ult.reps < +rg[1] || ult.reps > +(rg[2] || rg[1]))) {
+                            refBloque = referenciaBloqueAnteriorApp(ultimaPorEjercicio[ex.nombre], index, rep, repsArr);
+                          } else if (ult.seg != null) {
+                            refSerieNueva = `${ult.seg}seg${ult.peso ? ` (+${ult.peso}kg)` : ''}`;
+                          } else if (ult.reps != null) {
+                            refSerieNueva = ult.peso > 0 ? `${ult.reps} x ${ult.peso}kg` : `${ult.reps} reps`;
+                          }
+                        }
+                      }
+
                       return (
                         <div key={sNum} style={filaEstilo}>
                           <div style={{display:'flex', alignItems:'center', justifyContent:'space-between', columnGap:10, rowGap:4, flexWrap:'wrap'}}>
@@ -5254,6 +5271,10 @@ function ClientSession({ client, notionData, rutinaSugeridaId, comparativaActiva
 
                           {anteriorTexto && (
                             <div style={{color:'#a3a3a3', fontSize:11}}>🕐 Entreno anterior: {anteriorTexto}</div>
+                          )}
+
+                          {refSerieNueva && (
+                            <div style={{color:'#a3a3a3', fontSize:11}}>📌 Referencia: {refSerieNueva}</div>
                           )}
 
                           {refBloque && refBloque.pesoSug && (
