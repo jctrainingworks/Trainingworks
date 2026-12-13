@@ -957,7 +957,7 @@ function pesoSugeridoDescarga(sesionRef, index) {
 // ── REFERENCIA AL CAMBIAR DE BLOQUE ──
 // Cuando un ejercicio no tiene entreno previo en la rutina actual (p. ej. porque el bloque es nuevo y las
 // rutinas son otras), se usa su última sesión de cualquier otro bloque: último peso x reps, RM estimado
-// (Epley, mejor serie) y el peso orientativo para las reps que toquen ahora (reps mínimas del rango + RIR).
+// (Epley, mejor serie) y el peso orientativo para las reps que toquen ahora (reps mínimas del rango, sin contar el RIR).
 function rmEpleyApp(peso, reps) {
   if (!(peso > 0) || !(reps > 0)) return null;
   return reps === 1 ? peso : peso * (1 + reps / 30);
@@ -972,7 +972,7 @@ function pesoParaRepsApp(rm, repsEfectivas) {
 //   · Todos iguales → un solo RM para todas las series: el de la mejor serie de la sesión de referencia.
 //   · Distintos     → cada serie usa su propio RM: el de la serie equivalente de la sesión de referencia
 //                     (misma posición; si antes hubo menos series, la última).
-function referenciaBloqueAnteriorApp(sesionRef, index, repTxt, rirTxt, rangosRutina) {
+function referenciaBloqueAnteriorApp(sesionRef, index, repTxt, rangosRutina) {
   if (!sesionRef) return null;
   const series = parseSeriesDetalle(sesionRef.series_detalle).filter(x => x.peso != null && x.peso > 0 && x.reps != null && x.reps > 0 && x.seg == null);
   if (!series.length) return null;
@@ -983,10 +983,8 @@ function referenciaBloqueAnteriorApp(sesionRef, index, repTxt, rirTxt, rangosRut
     ? Math.max(...series.map(x => rmEpleyApp(x.peso, x.reps) || 0))
     : (rmEpleyApp(serieRef.peso, serieRef.reps) || 0);
   const mRep = /^\s*(\d+)/.exec(repTxt || '');
-  const mRir = /^\s*(\d+)/.exec(rirTxt || '');
   const repsObj = mRep ? parseInt(mRep[1], 10) : null;
-  const rirObj = mRir ? parseInt(mRir[1], 10) : 0;
-  const pesoSug = repsObj ? pesoParaRepsApp(rm, repsObj + rirObj) : null;
+  const pesoSug = repsObj ? pesoParaRepsApp(rm, repsObj) : null;
   return { ultima: `${serieRef.reps} x ${serieRef.peso}kg`, rm: rm > 0 ? Math.round(rm) : null, repsObj, pesoSug };
 }
 
@@ -5182,7 +5180,15 @@ function ClientSession({ client, notionData, rutinaSugeridaId, comparativaActiva
                       // Sin entreno previo en esta rutina (bloque nuevo): referencia de la última vez en otro bloque.
                       let refBloque = null;
                       if (comparativaActiva && !ex.es_isometrico && !ultimaPorEjercicio[ex.nombre]) {
-                        refBloque = referenciaBloqueAnteriorApp(ultimaOtroBloque[ex.nombre], index, rep, rir, repsArr);
+                        refBloque = referenciaBloqueAnteriorApp(ultimaOtroBloque[ex.nombre], index, rep, repsArr);
+                      }
+                      // Rango cambiado en la misma rutina: si las reps de la última vez quedan fuera del rango actual, peso según su RM.
+                      if (comparativaActiva && !tipoDescargaActivo && !ex.es_isometrico && ultimaPorEjercicio[ex.nombre]) {
+                        const ant = parseSeriesDetalle(ultimaPorEjercicio[ex.nombre].series_detalle)[index];
+                        const rg = /^\s*(\d+)(?:\s*[-–]\s*(\d+))?/.exec(rep || '');
+                        if (ant && ant.reps != null && rg && (ant.reps < +rg[1] || ant.reps > +(rg[2] || rg[1]))) {
+                          refBloque = referenciaBloqueAnteriorApp(ultimaPorEjercicio[ex.nombre], index, rep, repsArr);
+                        }
                       }
 
                       return (
