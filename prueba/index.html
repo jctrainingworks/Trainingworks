@@ -807,6 +807,12 @@
 .nu-table td:last-child { white-space:nowrap; }
 .nu-table td:first-child { text-align:left; white-space:nowrap; font-size:13px; padding-left:0; }
 .nu-table tr.dim .nu-num { opacity:.6; }
+.nu-scroll { overflow-x:auto; }
+.nu-reparto { width:100%; }
+.nu-reparto th, .nu-reparto td { padding-left:3px; padding-right:3px; }
+.nu-reparto .nu-num { width:52px; }
+.nu-reparto .nu-tipo-sel { width:96px; font-size:12px; padding:0 18px 0 6px; }
+.nu-reparto small { display:block; font-size:11px; font-weight:400; color:#8a9bb5; }
 .nu-flags { display:flex; gap:8px 16px; align-items:center; flex-wrap:wrap; padding:2px 0 8px; }
 .nu-flag { display:flex; align-items:center; gap:6px; font-size:13px; cursor:pointer; }
 .nu-flag-n { display:flex; align-items:center; gap:4px; font-size:12px; color:#9fb0c8; }
@@ -18692,28 +18698,26 @@ function renderDetailNutricionV2Base(c) {
     <summary>📊 Reparto de macros por comida <span class="nu-hint" style="font-weight:400;">(${resumenReparto})</span></summary>
     ${objDia.kcal > 0 ? "" : `<div class="nu-hint" style="margin-bottom:6px;color:#f59e0b;">⚠️ Todavía no hay objetivo del día: se está calculando, o el cliente no tiene peso registrado (ni en seguimiento ni peso inicial).</div>`}
     <div class="nu-hint" style="margin-bottom:6px;">Escribe los gramos que quieres en cada comida. A la derecha ves el total y lo que te falta (o te sobra) para llegar al objetivo del día; «cuadra» significa dentro del margen (10 % o unos gramos mínimos).${enGramos ? "" : " Ahora se reparte por porcentajes: al escribir un número pasas a gramos."}</div>
-    <table class="nu-table">
-      <thead><tr><th></th>${esquemaComidas.map((meta, i) => `<th>Comida ${i + 1}<br><select class="nu-tipo-sel" onchange="nv2CambiarTipoComida('${c.id}',${i},this.value)">${Object.keys(NUTRI_TIPOS_COMIDA_V2).map(k => `<option value="${k}" ${NUTRI_TIPOS_COMIDA_V2[k] === meta.nombre ? "selected" : ""}>${NUTRI_TIPOS_COMIDA_V2[k]}</option>`).join("")}</select></th>`).join("")}<th>Total</th><th>Objetivo día</th><th>Te queda</th></tr></thead>
+    <div class="nu-scroll"><table class="nu-table nu-reparto">
+      <thead><tr><th></th>${esquemaComidas.map((meta, i) => `<th>Comida ${i + 1}<br><select class="nu-tipo-sel" onchange="nv2CambiarTipoComida('${c.id}',${i},this.value)">${Object.keys(NUTRI_TIPOS_COMIDA_V2).map(k => `<option value="${k}" ${NUTRI_TIPOS_COMIDA_V2[k] === meta.nombre ? "selected" : ""}>${NUTRI_TIPOS_COMIDA_V2[k]}</option>`).join("")}</select></th>`).join("")}<th>Total</th><th>Te queda</th></tr></thead>
       <tbody>
         ${MACROS_REPARTO.map(([m, etq]) => {
           const suma = objsComida.reduce((x, o) => x + (o[m] || 0), 0);
           return `<tr>
             <td>${etq}</td>
-            ${esquemaComidas.map((meta, comidaIdx) => `<td><input class="nu-num" type="number" min="0" step="1" value="${Math.round(objsComida[comidaIdx][m] || 0)}" onchange="nv2ActualizarGramosV4('${c.id}','${m}',${comidaIdx},this.value)"> g</td>`).join("")}
-            <td><b>${Math.round(suma)} g</b></td>
-            <td class="nu-hint">${Math.round(objDia[m] || 0)} g</td>
+            ${esquemaComidas.map((meta, comidaIdx) => `<td><input class="nu-num" type="number" min="0" step="1" value="${Math.round(objsComida[comidaIdx][m] || 0)}" onchange="nv2ActualizarGramosV4('${c.id}','${m}',${comidaIdx},this.value)"></td>`).join("")}
+            <td><b>${Math.round(suma)} g</b><small>de ${Math.round(objDia[m] || 0)}</small></td>
             ${faltaCelda(objDia[m] || 0, suma, "g", m)}
           </tr>`;
         }).join("")}
         <tr class="dim">
           <td>🔥 Calorías</td>
           ${objsComida.map(o => `<td>${Math.round(o.kcal || 0)}</td>`).join("")}
-          <td><b>${Math.round(objsComida.reduce((x, o) => x + (o.kcal || 0), 0))}</b></td>
-          <td class="nu-hint">${Math.round(objDia.kcal || 0)}</td>
+          <td><b>${Math.round(objsComida.reduce((x, o) => x + (o.kcal || 0), 0))}</b><small>de ${Math.round(objDia.kcal || 0)}</small></td>
           ${faltaCelda(objDia.kcal || 0, objsComida.reduce((x, o) => x + (o.kcal || 0), 0), "kcal", "kcal")}
         </tr>
       </tbody>
-    </table>
+    </table></div>
     ${enGramos ? `<div style="margin-top:6px;"><button class="btn btn-ghost btn-xs" onclick="nv2VolverAPorcentajesV4('${c.id}')">↺ Volver al reparto por porcentajes</button></div>` : ""}
   </details>`;
 
