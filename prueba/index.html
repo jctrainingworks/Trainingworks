@@ -6216,7 +6216,12 @@ function metaResumenTendenciaHtml(metaLista) {
     .sort((a, b) => (a.estado === b.estado ? 0 : (a.estado === 'bajada' ? -1 : 1)));
   const avisoPorBase = new Map();
   avisosLista.forEach(d => { if (!avisoPorBase.has(d.base) || d.estado === 'bajada') avisoPorBase.set(d.base, d.estado); });
-  const estadoAvisoDe = (nombre) => avisoPorBase.get(nombre) || avisoPorBase.get(String(nombre).split(' · ')[0]) || null;
+  const estadoAvisoDe = (nombre) => {
+    const [base, rutina] = String(nombre).split(' · ');
+    if (!rutina) return avisoPorBase.get(base) || null;
+    const d = avisosLista.find(x => x.base === base && rutinaNombreMapEntrenos.get(String(x.rutinaId ?? '')) === rutina);
+    return d ? d.estado : null;
+  };
   const jsArg = (v) => JSON.stringify(v == null ? '' : String(v)).replace(/'/g, '\\u0027').replace(/</g, '\\u003c');
   const badgeAviso = (estado) => estado === 'bajada'
     ? '<span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;border:1px solid #ef4444;color:#ef4444;white-space:nowrap;">🔻 Baja</span>'
@@ -6289,7 +6294,7 @@ function metaResumenTendenciaHtml(metaLista) {
   );
 
   // ESCUDO 3: El sort a prueba de fallos que vimos en la conversación
-  const exercisesWithData = Object.entries(exerciseMap).map(([nombre, data]) => ({
+  let exercisesWithData = Object.entries(exerciseMap).map(([nombre, data]) => ({
     nombre,
     data: data.sort((a, b) => {
       const fA = a.fecha ? new Date(a.fecha) : new Date(0);
@@ -6297,6 +6302,23 @@ function metaResumenTendenciaHtml(metaLista) {
       return fA - fB;
     })
   })).filter(e => e.data.some(d => d.peso > 0));
+
+  // Mismo ejercicio en 2+ rutinas: se elige una y se abre el detalle completo de esa.
+  let rutinaTabs = '';
+  state.claveGraficaSel = null;
+  if (filtroEj && exercisesWithData.length > 1) {
+    const sel = exercisesWithData.find(e => (e.nombre.split(' · ')[1] || 'Sin rutina') === state.historialRutina)
+      || exercisesWithData.find(e => estadoAvisoDe(e.nombre))
+      || exercisesWithData[0];
+    state.claveGraficaSel = sel.nombre;
+    rutinaTabs = `<div style="grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;">` + exercisesWithData.map(e => {
+      const rutina = e.nombre.split(' · ')[1] || 'Sin rutina';
+      const activa = e === sel;
+      const est = estadoAvisoDe(e.nombre);
+      return `<span onclick='setHistorialRutina(${jsArg(rutina)})' style="cursor:pointer;padding:7px 16px;border-radius:999px;font-size:13px;font-weight:700;border:1px solid ${activa ? '#1e90ff' : '#34405A'};background:${activa ? '#1a2a44' : '#212A39'};color:${activa ? '#fff' : '#98A5B8'};">${est === 'bajada' ? '🔻 ' : est === 'estancado' ? '⚠️ ' : ''}${esc(rutina)}</span>`;
+    }).join('') + `</div>`;
+    exercisesWithData = [sel];
+  }
 
   // ── Barra de controles: desplegable de bloque (mesociclo) + desplegable de ejercicio ──
   const opcionesMesociclo = mesociclosDelCliente.map(m => {
@@ -6337,6 +6359,7 @@ function metaResumenTendenciaHtml(metaLista) {
   let chartsHtml = '';
   if (exercisesWithData.length > 0) {
     chartsHtml += '<div class="charts-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:15px;">';
+    chartsHtml += rutinaTabs;
 
     if (exercisesWithData.length === 1) {
       // Un solo ejercicio filtrado (rutina + ejercicio) → 3 tarjetas: peso, reps (serie top) y nº de series.
@@ -6408,7 +6431,7 @@ function metaResumenTendenciaHtml(metaLista) {
           <span style="font-size:12px;font-weight:800;padding:4px 12px;border-radius:999px;border:1px solid ${ver.col};color:${ver.col};">${ver.ic} ${ver.txt}</span>
         </div>
         <div style="color:#cbd5e1;font-size:13px;line-height:1.5;margin-top:6px;">${ver.frase}</div>
-        <div style="color:#64748b;font-size:11px;margin-top:6px;">${ex.data.length} sesión${ex.data.length === 1 ? '' : 'es'} en el periodo · toca una tarjeta de abajo para ver su gráfica</div>
+        <div style="color:#64748b;font-size:11px;margin-top:6px;">${ex.data.length} ${ex.data.length === 1 ? 'sesión' : 'sesiones'} en el periodo · toca una tarjeta de abajo para ver su gráfica</div>
       </div>`;
       chartsHtml += `<div style="grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">` + metricas.map(m => {
         const activa = m.key === sel;
@@ -6422,7 +6445,7 @@ function metaResumenTendenciaHtml(metaLista) {
         <div class="chart-card" style="grid-column:1/-1;background:#212A39;padding:15px;border-radius:12px;border:1px solid #34405A;">
           <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;">
             <div style="color:#98A5B8;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.4px;">${metSel.label}</div>
-            <div style="color:#98A5B8;font-size:12px;">${nSes} sesión${nSes === 1 ? '' : 'es'} · ${seriesCambian ? 'nº de series cambia' : `${seriesVals[0]} serie${seriesVals[0] === 1 ? '' : 's'}, sin cambios`}</div>
+            <div style="color:#98A5B8;font-size:12px;">${nSes} ${nSes === 1 ? 'sesión' : 'sesiones'} · ${seriesCambian ? 'nº de series cambia' : `${seriesVals[0]} serie${seriesVals[0] === 1 ? '' : 's'}, sin cambios`}</div>
           </div>
           <div style="height:260px;margin-top:10px;"><canvas id="chart_${sel}_${base}"></canvas></div>
           ${hayDescargaEnPeriodo ? `<div style="color:#ffb400;font-size:10px;margin-top:6px;">🔻 Puntos en naranja = sesión de descarga</div>` : ''}
@@ -7998,11 +8021,13 @@ function irAEjercicioAviso(base, rutinaId, vista) {
   const r = (c.rutinas || []).find(x => String(x.id) === String(rutinaId));
   state.historialMesociclo = (r && r.mesociclo_id != null) ? String(r.mesociclo_id) : 'todos';
   state.historialEjercicio = base;
+  state.historialRutina = r ? r.nombre : null;
   if (vista) state.historialVista = vista;
   render();
 }
 function setHistorialMesociclo(mesocicloId) { state.historialMesociclo = mesocicloId; state.historialEjercicio = ''; render(); }
 function setHistorialVista(vista) { state.historialVista = vista; render(); }
+function setHistorialRutina(nombre) { state.historialRutina = nombre; render(); }
 function setProgresoMetrica(k) { state.progresoMetrica = k; render(); }
 function toggleSesionFecha(clave) {
   state.sesionesAbiertas = { ...state.sesionesAbiertas, [clave]: !state.sesionesAbiertas[clave] };
@@ -21294,7 +21319,9 @@ function initCharts(data) {
     mostrarMarcasDeCorte ? mesocicloNombreMap : null,
     rutinaNombreMap
   );
-  const nombres = Object.keys(exerciseMap);
+  const nombres = state.claveGraficaSel && exerciseMap[state.claveGraficaSel]
+    ? [state.claveGraficaSel]
+    : Object.keys(exerciseMap);
   if (nombres.length === 0) return;
 
   const ordenarPorFecha = (data) => data.slice().sort((a, b) => {
