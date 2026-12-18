@@ -8757,7 +8757,7 @@ function renderModalPropuestaMacrociclo() {
         <div class="mc-tipo">
           <select class="form-select" onchange="macrocicloPropuestaCambiarTipo(${idx}, this.value)">
             <option value="" ${!b.tipo ? 'selected' : ''}>— elegir tipo —</option>
-            ${CSD_ORDEN.map(k => `<option value="${k}" ${b.tipo === k ? 'selected' : ''} ${(k === 'mantenimiento' && !mantPermitido && b.tipo !== k) ? 'disabled' : ''}>${CSD_TIPOS[k].label}${(k === 'mantenimiento' && !mantPermitido) ? ' (solo jul, ago, dic)' : ''}</option>`).join('')}
+            ${CSD_ORDEN_BLOQUES.map(k => `<option value="${k}" ${b.tipo === k ? 'selected' : ''} ${(k === 'mantenimiento' && !mantPermitido && b.tipo !== k) ? 'disabled' : ''}>${CSD_TIPOS[k].label}${(k === 'mantenimiento' && !mantPermitido) ? ' (solo jul, ago, dic)' : ''}</option>`).join('')}
           </select>
           ${rango ? `<span class="mc-rec">recomendado ${rango.min}-${rango.max} sem</span>` : ''}
         </div>
@@ -8780,7 +8780,7 @@ function renderModalPropuestaMacrociclo() {
     </div>`;
   }).join('');
   const barra = bloques.length ? `<div class="mc-bar">${bloques.map(b => `<span style="flex:${b.semanas};--dc:${CSD_TIPOS[b.tipo]?.color || '#475569'};" title="${CSD_TIPOS[b.tipo]?.label || 'Sin tipo'} · ${b.semanas} sem"></span>`).join('')}</div>
-    <div class="mc-leyenda">${CSD_ORDEN.map(k => `<span><i style="--dc:${CSD_TIPOS[k].color};"></i>${CSD_TIPOS[k].label}</span>`).join('')}</div>` : '';
+    <div class="mc-leyenda">${CSD_ORDEN_BLOQUES.map(k => `<span><i style="--dc:${CSD_TIPOS[k].color};"></i>${CSD_TIPOS[k].label}</span>`).join('')}</div>` : '';
   const resumen = bloques.length ? `<div class="mc-resumen">
       <span class="mc-chip">${totalSem} sem</span>
       <span class="mc-chip">${bloques.length} bloques</span>
@@ -9471,7 +9471,7 @@ function renderPlanificacion() {
     </div>`;
   };
 
-  const leyenda = [...CSD_ORDEN.map(k => CSD_TIPOS[k]), { label: 'Acumulación', color: ATR_TIPOS.acu_carga.color }, { label: 'Transformación', color: ATR_TIPOS.tra_aproximacion.color }, { label: 'Realización', color: ATR_TIPOS.rea_competicion.color }]
+  const leyenda = [...CSD_ORDEN_BLOQUES.map(k => CSD_TIPOS[k]), { label: 'Acumulación', color: ATR_TIPOS.acu_carga.color }, { label: 'Transformación', color: ATR_TIPOS.tra_aproximacion.color }, { label: 'Realización', color: ATR_TIPOS.rea_competicion.color }]
     .map(t => `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#888;margin-right:12px;"><span style="width:8px;height:8px;border-radius:50%;background:${t.color};display:inline-block;"></span>${t.label}</span>`).join('');
 
   return `
@@ -21644,7 +21644,7 @@ function renderModalCerrarEtapa() {
   const d = state.modalData || {}; const c = state.clientDetail;
   const auto = etapaKcalAuto(d.ini, d.fin);
   const esCsdModal = modeloEsCSD(c.modelo_periodizacion || 'ATR');
-  const ordenModal = esCsdModal ? CSD_ORDEN : ATR_ORDEN, tiposModal = esCsdModal ? CSD_TIPOS : ATR_TIPOS;
+  const ordenModal = esCsdModal ? CSD_ORDEN_BLOQUES : ATR_ORDEN, tiposModal = esCsdModal ? CSD_TIPOS : ATR_TIPOS;
   const tipoNuevoDef = d.nuevoTipo !== undefined ? d.nuevoTipo : (esCsdModal ? 'carga' : 'acu_carga');
   const chk = (id, k, txt) => `<label style="display:flex;gap:8px;align-items:center;color:#fff;font-size:13px;margin:4px 0;"><input type="checkbox" id="${id}" ${d[k] !== false ? 'checked' : ''} onchange="etapaCampo('${k}',this.checked);actualizarPreviewEtapa()"> ${txt}</label>`;
   return `
@@ -25726,15 +25726,29 @@ const CSD_TIPOS = {
   carga:         { label: 'Carga',         grupo: 'Carga',         color: '#3b82f6' },
   sobrecarga:    { label: 'Sobrecarga',    grupo: 'Sobrecarga',    color: '#a855f7' },
   descarga:      { label: 'Descarga',      grupo: 'Descarga',      color: '#94a3b8' },
-  mantenimiento: { label: 'Mantenimiento', grupo: 'Mantenimiento', color: '#14b8a6' }
+  mantenimiento: { label: 'Mantenimiento', grupo: 'Mantenimiento', color: '#14b8a6' },
+  // Tipos extra (dic-2026): no son del libro de Roberto. Se pueden elegir al crear/editar bloques, pero
+  // no tienen rangos de series informativos, ni entran en el generador automático del macrociclo.
+  fuerza:          { label: 'Fuerza',          grupo: 'Fuerza',          color: '#f43f5e' },
+  especializacion: { label: 'Especialización', grupo: 'Especialización', color: '#06b6d4' },
+  transicion:      { label: 'Transición',      grupo: 'Transición',      color: '#78716c' },
+  recomposicion:   { label: 'Recomposición',   grupo: 'Recomposición',   color: '#f97316' },
+  hipertrofia:     { label: 'Hipertrofia',     grupo: 'Hipertrofia',     color: '#84cc16' }
 };
 const CSD_ORDEN = ['carga', 'sobrecarga', 'descarga', 'mantenimiento'];
+// Tipos extra, solo para ELEGIR en los selectores. CSD_ORDEN (los 4 del libro) sigue siendo lo que usan
+// el generador de macrociclo, el editor de rangos propios y los rangos informativos.
+const CSD_ORDEN_EXTRA = ['fuerza', 'especializacion', 'transicion', 'recomposicion', 'hipertrofia'];
+const CSD_ORDEN_BLOQUES = CSD_ORDEN.concat(CSD_ORDEN_EXTRA);
 
 // Duración orientativa en semanas por tipo (libro de Roberto Castellano). Mantenimiento no tiene
 // cifra única en el libro (6-8 sem en verano, 3-4 en diciembre) — se deja 6-8 como sugerencia.
 const CSD_DURACION_SEMANAS = {
   carga: { min: 6, max: 8 }, sobrecarga: { min: 3, max: 4 },
-  descarga: { min: 1, max: 2 }, mantenimiento: { min: 6, max: 8 }
+  descarga: { min: 1, max: 2 }, mantenimiento: { min: 6, max: 8 },
+  // Tipos extra: duraciones orientativas mías (no del libro), solo para avisar; ajústalas a tu criterio.
+  fuerza: { min: 4, max: 6 }, especializacion: { min: 4, max: 6 },
+  transicion: { min: 1, max: 2 }, recomposicion: { min: 8, max: 12 }, hipertrofia: { min: 6, max: 8 }
 };
 
 // Rangos de series informativos (nunca límite validado, solo tooltip de ayuda). Reflejan la
@@ -26042,7 +26056,7 @@ function setTopeSesion(v) {
 }
 function pedirTipoBloque(modelo, defaultKey, callback) {
   const esCsd = modeloEsCSD(modelo);
-  const ORDEN = esCsd ? CSD_ORDEN : ATR_ORDEN;
+  const ORDEN = esCsd ? CSD_ORDEN_BLOQUES : ATR_ORDEN;
   const TIPOS = esCsd ? CSD_TIPOS : ATR_TIPOS;
   const opciones = ORDEN.map((k, i) => `${i + 1}) ${TIPOS[k].label}`).join('\n');
   const defaultNum = defaultKey && ORDEN.includes(defaultKey) ? String(ORDEN.indexOf(defaultKey) + 1) : '';
